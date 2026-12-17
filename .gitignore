@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+data/
+*.egg-info/
+.env
+reportr.toml
+!deploy/**/reportr.example.toml
