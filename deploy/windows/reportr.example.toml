@@ -1,0 +1,17 @@
+# reportr configuration (Windows service). Every value can also be set with an
+# environment variable REPORTR_<SECTION>_<KEY>, e.g. REPORTR_DATABASE_URL.
+
+[http]
+host = "0.0.0.0"        # "127.0.0.1" = this PC only
+port = 8080
+secure_cookies = false  # true only behind HTTPS
+
+[database]
+url = "postgresql://reportr:PASSWORD@localhost:5432/reportr"
+
+[site]
+timezone = "America/Los_Angeles"   # billing months and report days follow this zone
+retention_days = 730
+
+[paths]
+data_dir = "C:/ProgramData/reportr"  # client certificate, secret key, reports

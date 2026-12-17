@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -10,6 +11,7 @@ from pathlib import Path
 import psycopg
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from reportr.billing.invoices import finalize, generate_drafts, previous_month, reopen
 from reportr.reports.builder import build_billing_report
@@ -280,8 +282,13 @@ async def bill_pdf(invoice_id: int, request: Request, current=Depends(user)):
     if invoice is None:
         return back("/bills")
     directory = Path(tempfile.mkdtemp(prefix="reportr-bill-"))
-    path = await _single_bill_pdf(request, invoice, directory)
-    return FileResponse(path, media_type="application/pdf", filename=path.name)
+    try:
+        path = await _single_bill_pdf(request, invoice, directory)
+    except Exception:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    return FileResponse(path, media_type="application/pdf", filename=path.name,
+                        background=BackgroundTask(shutil.rmtree, directory, ignore_errors=True))
 
 
 @router.post("/bills/{invoice_id}/email")

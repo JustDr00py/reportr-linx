@@ -1,0 +1,11 @@
+.venv
+.git
+data
+tests
+build
+dist
+**/__pycache__
+.pytest_cache
+.coverage
+Plans
+deploy/windows

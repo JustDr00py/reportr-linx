@@ -9,5 +9,6 @@ dist/
 data/
 *.egg-info/
 .env
+!deploy/docker/.env.example
 reportr.toml
 !deploy/**/reportr.example.toml

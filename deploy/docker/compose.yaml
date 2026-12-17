@@ -1,0 +1,52 @@
+# reportr on Docker or Podman:  cp .env.example .env  (edit it), then  docker compose up -d
+# The UI is at http://<this host>:8080 ; the first admin password is printed in the log
+# (docker compose logs reportr) and saved in the reportr-data volume.
+name: reportr
+services:
+  db:
+    image: docker.io/timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reportr
+      POSTGRES_USER: reportr
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reportr -d reportr"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Not published: only reportr talks to the database.
+
+  reportr:
+    build:
+      context: ../..
+    image: reportr:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      REPORTR_DATABASE_URL: postgresql://reportr:${DB_PASSWORD}@db:5432/reportr
+      REPORTR_SITE_TIMEZONE: ${SITE_TIMEZONE:-UTC}
+      REPORTR_SITE_RETENTION_DAYS: ${RETENTION_DAYS:-730}
+      REPORTR_SECURITY_SECRET_KEY: ${SECRET_KEY:-}
+      REPORTR_SECURITY_INITIAL_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      REPORTR_HTTP_SECURE_COOKIES: ${SECURE_COOKIES:-false}
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      - reportr-data:/data   # client certificate, secret key, generated reports
+
+  # Optional test mail catcher: docker compose --profile mailtest up -d ; UI on :8025,
+  # then use SMTP server "mailpit", port 1025, security "none" in Settings.
+  mailpit:
+    image: docker.io/axllent/mailpit:latest
+    profiles: ["mailtest"]
+    ports:
+      - "8025:8025"
+
+volumes:
+  db-data:
+  reportr-data:

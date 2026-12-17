@@ -1,0 +1,19 @@
+<!-- WinSW service definition. WinSW-x64.exe is copied next to it as reportr-service.exe. -->
+<service>
+  <id>reportr</id>
+  <name>reportr</name>
+  <description>LINX OPC UA trending, reports and tenant energy billing</description>
+  <executable>%BASE%\reportr\reportr.exe</executable>
+  <arguments>--config "%BASE%\reportr.toml"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stopparentprocessfirst>true</stopparentprocessfirst>
+  <stoptimeout>30 sec</stoptimeout>
+  <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>8</keepFiles></log>
+  <logpath>%BASE%\logs</logpath>
+</service>

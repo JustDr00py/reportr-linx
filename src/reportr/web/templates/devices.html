@@ -23,7 +23,7 @@
    <label>Sampling ms<input name="sampling_ms" type="number" min="100" value="{{ d.sampling_ms }}" style="width:90px"></label>
    <label class="inline"><input type="checkbox" name="enabled" {{ "checked" if d.enabled }}> enabled</label>
    <button>Save</button></form>
-  <form method="post" action="/devices/{{ d.id }}/delete" onsubmit="return confirm('Remove {{ d.name }}?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <form method="post" action="/devices/{{ d.id }}/delete" onsubmit="return confirm('Remove this device?')"><input type="hidden" name="csrf" value="{{ csrf }}">
    <label class="inline"><input type="checkbox" name="delete_data"> also delete its stored samples</label> <button class="danger">Remove device</button></form>
  </details>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No devices yet.</td></tr>{% endfor %}

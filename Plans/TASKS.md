@@ -18,18 +18,21 @@ Tests: `.venv/bin/pytest -q`. DB tests need Podman images timescale/timescaledb:
 ## Done
 - [x] Scaffold, pyproject, config.py (toml + REPORTR_<SECTION>_<KEY> env)
 - [x] Vendored OPC-AD core (src/reportr/core) + 108 ported tests passing
-- [x] Migrations 0001_core.sql, 0002_timeseries.{timescale,plain}.sql, db/migrate.py
-- [x] billing/calculate.py + tests (resets, glitches, interpolation, DST, rounding, rates)
+- [x] Migrations (TimescaleDB and plain-Postgres variants), runner with advisory lock; tests on both backends
+- [x] db/pool.py, db/timeseries.py (resolution choice, trend series, stats, counter samples, retention)
+- [x] secrets_store.py (Fernet), auth (argon2, sessions, CSRF), initial admin (generated password file, 0600)
+- [x] collector: DeviceSession (reconnect/backoff, 15-min counter polls), SampleWriter, CollectorManager; integration test with simulated WattNode
+- [x] billing: calculate.py (resets, glitches, interpolation, DST, rounding, rates) and invoices.py (drafts, finalize lock)
+- [x] reports: charts, trend + billing PDF/CSV, SMTP mailer, 60 s scheduler with catch-up, monthly drafts on the 1st
+- [x] web: Jinja pages (health, devices/browse, points, trends with uPlot, tenants, rates, bills, reports, settings); end-to-end web test
+- [x] __main__.py (migrate with DB wait, collector, scheduler, uvicorn)
+- [x] Read-only guard test (no OPC UA write/call methods anywhere in the package)
+- [x] deploy/docker (Dockerfile, compose with TimescaleDB, optional mailpit profile, .env.example)
+- [x] deploy/windows (PyInstaller spec, WinSW xml, build.ps1, Inno Setup with local-DB-install / existing-server choice, install-database.ps1)
+- [x] README with install, first steps and monthly billing routine
 
 ## Next
-- [ ] tests/integration/test_db.py: migrate on TimescaleDB and on plain Postgres containers
-- [ ] db/pool.py (AsyncConnectionPool), repos (devices, points, samples, tenants, rates, invoices, reports, users, settings)
-- [ ] secrets.py (Fernet), auth (argon2, sessions, CSRF), initial admin
-- [ ] collector: session.py (asyncio port of OPC-AD worker, describe_connect_failure w/ contextvar log capture),
-      manager.py, writer.py (COPY batches, detector, 15-min counter reads)
-- [ ] billing/invoices.py (draft generation from DB, finalize lock), trend/stats queries
-- [ ] reports: charts.py (matplotlib OO API), pdf.py (ReportLab), csv_export.py, builder.py, scheduler.py, mailer.py
-- [ ] web: FastAPI + Jinja2 + HTMX pages (devices/browse, points, trends w/ uPlot, tenants, rates, bills, reports, settings, health)
-- [ ] __main__.py (migrate, start pool, collector, scheduler, uvicorn)
-- [ ] deploy/docker (Dockerfile, compose with timescaledb + mailpit profile), deploy/windows (PyInstaller, WinSW, Inno Setup)
-- [ ] README + operator guide; E2E with simulated WattNode server
+- [ ] Windows: build and install on a real Windows PC (not testable from Linux); check the service survives a reboot
+- [ ] Live, read-only: connect to the LINX, confirm WattNode paths and nvoPowerSumNR unit (kWh vs Wh), compare a computed day with CurrentUsage(Today)
+- [ ] Confirm with the customer: site time zone, billing day (1st assumed), fixed fee / tax lines (not in v1)
+- [ ] Optional: HTMX niceties, per-user time zone, demand charges / TOU rates
