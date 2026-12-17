@@ -132,3 +132,18 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
                 changed = await viewer.post("/settings/password", data={"csrf": vcsrf, "current": "viewer-pass-1",
                                                                         "new": "viewer-pass-2"})
                 assert changed.status_code == 303
+
+
+async def test_unreachable_device_gives_a_readable_reason(migrated_url, tmp_path, unused_opcua_port):
+    config = load_config(environ={"REPORTR_DATABASE_URL": migrated_url, "REPORTR_PATHS_DATA_DIR": str(tmp_path),
+                                  "REPORTR_SECURITY_INITIAL_ADMIN_PASSWORD": "admin-pass-1"})
+    app = build_app(config, schedule=False)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            csrf = csrf_of((await client.get("/login")).text)
+            await client.post("/login", data={"csrf": csrf, "username": "admin", "password": "admin-pass-1"})
+            await client.post("/devices", data={"csrf": csrf, "name": "Nowhere", "security_mode": "sign_encrypt",
+                                                "endpoint": f"opc.tcp://127.0.0.1:{unused_opcua_port}"})
+            await client.post("/devices/1/certificate", data={"csrf": csrf})
+            messages = re.findall(r'class="msg error">([^<]*)', (await client.get("/devices")).text)
+            assert messages and "Could not fetch the server certificate. Device unreachable" in messages[0], messages

@@ -7,6 +7,7 @@ import time
 import psycopg
 from fastapi import APIRouter, Depends, Request
 
+from reportr.collector.session import describe_connect_failure
 from reportr.core.models import DataPoint
 from reportr.core.opcua.client import validate_endpoint
 from reportr.db.timeseries import latest_values
@@ -133,13 +134,20 @@ async def delete_device(device_id: int, request: Request, current=Depends(admin)
     return back("/devices")
 
 
+def _reason(error: Exception) -> str:
+    """A readable cause, also for exceptions without text (asyncua timeouts have none)."""
+    if isinstance(error, ValueError) and str(error):
+        return str(error)
+    return describe_connect_failure(error, set())
+
+
 @router.post("/devices/{device_id}/certificate")
 async def fetch_certificate(device_id: int, request: Request, current=Depends(admin)):
     await checked_form(request)
     try:
         fingerprint = await ctx(request).collector.fetch_server_certificate(device_id)
     except Exception as error:  # noqa: BLE001 - shown to the user
-        flash(request, f"Could not fetch the server certificate: {error or type(error).__name__}", "error")
+        flash(request, f"Could not fetch the server certificate. {_reason(error)}", "error")
         return back("/devices")
     flash(request, f"Saved the device certificate. Compare its fingerprint with the device: {fingerprint}")
     await _reload(request)
@@ -157,7 +165,7 @@ async def browse(device_id: int, request: Request, refresh: int = 0, current=Dep
         try:
             points = await context.collector.browse(device_id)
         except Exception as error:  # noqa: BLE001 - shown to the user
-            flash(request, f"Browse failed: {error}", "error")
+            flash(request, f"Browse failed. {_reason(error)}", "error")
             return back("/devices")
         _browse_cache[device_id] = (time.monotonic(), points)
     else:
