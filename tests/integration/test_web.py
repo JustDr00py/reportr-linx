@@ -86,6 +86,17 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
             generated = await client.post("/bills/generate", data={"csrf": csrf, "month": "2026-12"})
             bills = await client.get(generated.headers["location"])
             assert "Suite 101" in bills.text and "draft" in bills.text
+            bill_id = re.search(r"/bills/(\d+)/finalize", bills.text).group(1)
+            pdf = await client.get(f"/bills/{bill_id}.pdf")
+            assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+            await client.post(f"/bills/{bill_id}/finalize", data={"csrf": csrf, "month": "2026-12"})
+            # A final bill is not recalculated.
+            await client.post("/bills/generate", data={"csrf": csrf, "month": "2026-12"})
+            row = await app.state.ctx.db.fetchone("SELECT status FROM invoices WHERE id = %s", (int(bill_id),))
+            assert row["status"] == "final"
+            await client.post(f"/bills/{bill_id}/reopen", data={"csrf": csrf, "month": "2026-12"})
+            row = await app.state.ctx.db.fetchone("SELECT status FROM invoices WHERE id = %s", (int(bill_id),))
+            assert row["status"] == "draft"
 
             await client.post("/reports", data={"csrf": csrf, "name": "Daily AHU", "kind": "trend",
                                                  "period": "daily", "point_ids": ["2", "3"],
@@ -104,3 +115,20 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
                                                               "sender": "r@example.invalid", "password": "pw"})
             assert saved.status_code == 303
             assert "smtp.example.invalid" in (await client.get("/settings")).text
+            stored = await app.state.ctx.db.fetchone("SELECT value FROM settings WHERE key = 'smtp'")
+            assert "pw" not in str(stored["value"].get("password_enc"))   # encrypted at rest
+
+            await client.post("/settings/users", data={"csrf": csrf, "username": "viewer1",
+                                                       "password": "viewer-pass-1", "role": "viewer"})
+            await client.post("/logout", data={"csrf": csrf})
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as viewer:
+                vcsrf = csrf_of((await viewer.get("/login")).text)
+                await viewer.post("/login", data={"csrf": vcsrf, "username": "viewer1", "password": "viewer-pass-1"})
+                assert (await viewer.get("/trends")).status_code == 200
+                # Viewers can look but not change anything.
+                denied = await viewer.post("/rates", data={"csrf": vcsrf, "price_per_kwh": "9",
+                                                           "effective_from": "2026-01-01"})
+                assert denied.status_code == 403
+                changed = await viewer.post("/settings/password", data={"csrf": vcsrf, "current": "viewer-pass-1",
+                                                                        "new": "viewer-pass-2"})
+                assert changed.status_code == 303

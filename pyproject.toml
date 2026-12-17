@@ -48,7 +48,10 @@ addopts = "-ra"
 markers = ["db: needs PostgreSQL/TimescaleDB (REPORTR_TEST_DATABASE_URL or a container)"]
 
 [tool.coverage.run]
-branch = true
+# Line coverage on sys.monitoring: branch tracing on Python 3.12 falls back to the C tracer,
+# which stalls for minutes on asyncua's generated address-space code in every test server.
+core = "sysmon"
+branch = false
 source = ["reportr"]
 
 [tool.coverage.report]
