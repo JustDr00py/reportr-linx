@@ -290,6 +290,26 @@ class OpcUaClient:
             details.append(f"build {info.BuildNumber}")
         return ", ".join(details) or None
 
+    async def read_samples(self, node_ids: list[str]) -> list[Sample]:
+        """reportr addition: one read-only Read of the current values (used to poll
+        energy counters, which subscriptions report only when they change)."""
+        if not node_ids:
+            return []
+        nodes = [self._client.get_node(node_id) for node_id in node_ids]
+        results = await self._client.read_attributes(nodes, ua.AttributeIds.Value)
+        now = datetime.now(timezone.utc)
+        samples = []
+        for node_id, result in zip(node_ids, results):
+            status = result.StatusCode_ if hasattr(result, "StatusCode_") else result.StatusCode
+            samples.append(Sample(
+                node_id=node_id,
+                value=result.Value.Value if result.Value is not None else None,
+                timestamp=now,
+                source_timestamp=result.SourceTimestamp,
+                quality=getattr(status, "name", str(status)),
+            ))
+        return samples
+
     async def subscribe(
         self,
         node_ids: list[str],
