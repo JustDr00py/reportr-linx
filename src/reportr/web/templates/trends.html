@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Trends{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/uPlot.min.css">{% endblock %}
+{% block content %}
+<h1>Trends</h1>
+<div style="display:grid;grid-template-columns:300px 1fr;gap:16px">
+<div>
+  <input id="filter" placeholder="Filter points…" style="width:100%;margin-bottom:6px">
+  <div class="picker" id="picker">
+  {% for p in points %}<label data-text="{{ (p.device ~ ' ' ~ p.path ~ ' ' ~ p.display_name)|lower }}"><input type="checkbox" value="{{ p.id }}"> <span>{{ p.display_name }} <span class="muted small">{{ p.device }}{{ " · " ~ p.unit if p.unit }}</span></span></label>
+  {% else %}<p class="muted small" style="padding:8px">No points recorded yet.</p>{% endfor %}
+  </div>
+  <p class="small muted">Up to {{ max_pens }} pens. Drag on the chart to zoom, double-click to reset.</p>
+  {% if views %}<h2>Saved views</h2>{% for v in views %}<div><a href="#" data-view="{{ v.point_ids|join(',') }}" data-range="{{ v.range_name }}">{{ v.name }}</a>
+  {% if user.role == "admin" %}<form class="inline" method="post" action="/trends/views/{{ v.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger" style="padding:0 6px">×</button></form>{% endif %}</div>{% endfor %}{% endif %}
+</div>
+<div>
+  <div class="row" style="margin-bottom:8px">
+    {% for r in ranges %}<button class="secondary range" data-range="{{ r }}">{{ r }}</button>{% endfor %}
+    <label>From<input type="datetime-local" id="start"></label><label>To<input type="datetime-local" id="end"></label>
+    <button id="apply" class="secondary">Show</button>
+    <a id="csv" class="button secondary" href="#">CSV</a>
+  </div>
+  <div id="chart"><p class="muted" style="padding:20px">Pick one or more points.</p></div>
+  <p class="small muted" id="info"></p>
+  {% if user.role == "admin" %}<form method="post" action="/trends/views" class="row" id="saveView"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <input type="hidden" name="points"><input type="hidden" name="range"><label>Save these pens as<input name="name" placeholder="AHU-1 overview"></label><button class="secondary">Save view</button></form>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}<script src="/static/uPlot.iife.min.js"></script><script src="/static/trends.js"></script>{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block title %}Reports{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+<table><tr><th>Report</th><th>Type</th><th>Schedule</th><th>Recipients</th><th>Formats</th><th></th></tr>
+{% for d in definitions %}<tr><td><b>{{ d.name }}</b>{% if not d.enabled %} <span class="pill">paused</span>{% endif %}</td><td>{{ d.kind }}</td>
+<td class="small">{{ d.period }}{% if d.period == "weekly" %} on {{ weekdays[d.send_day % 7] }}{% elif d.period == "monthly" %} on day {{ d.send_day }}{% endif %} at {{ "%02d"|format(d.send_hour) }}:00</td>
+<td class="small">{{ d.recipients|join(", ") or "—" }}</td><td>{{ d.formats|join(", ") }}</td>
+<td>{% if user.role == "admin" %}
+ <form class="inline" method="post" action="/reports/{{ d.id }}/run"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="inline small"><input type="checkbox" name="email"> email</label> <button class="secondary">Run now</button></form>
+ <a href="/reports?edit={{ d.id }}">Edit</a>
+ <form class="inline" method="post" action="/reports/{{ d.id }}/delete" onsubmit="return confirm('Delete report?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">×</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No reports yet.</td></tr>{% endfor %}</table>
+
+{% if user.role == "admin" %}{% set e = editing %}
+<h2>{{ "Edit " ~ e.name if e else "New report" }}</h2>
+<form method="post" action="/reports" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">{% if e %}<input type="hidden" name="id" value="{{ e.id }}">{% endif %}
+<div class="row">
+ <label>Name<input name="name" required value="{{ e.name if e else '' }}" placeholder="AHU-1 daily"></label>
+ <label>Type<select name="kind" id="kind"><option value="trend" {{ "selected" if not e or e.kind == "trend" }}>Trends + stats</option><option value="billing" {{ "selected" if e and e.kind == "billing" }}>Tenant energy billing (monthly)</option></select></label>
+ <label>Period<select name="period">{% for p in periods %}<option {{ "selected" if e and e.period == p }}>{{ p }}</option>{% endfor %}</select></label>
+ <label title="weekly: 0=Mon … 6=Sun; monthly: 1–28">Send day<input name="send_day" type="number" min="0" max="28" value="{{ e.send_day if e else 1 }}" style="width:70px"></label>
+ <label>Send hour ({{ tz }})<input name="send_hour" type="number" min="0" max="23" value="{{ e.send_hour if e else 6 }}" style="width:70px"></label>
+ <label>Email to (comma separated)<input name="recipients" size="40" value="{{ e.recipients|join(', ') if e else '' }}"></label>
+</div>
+<div class="row">
+ <label class="inline"><input type="checkbox" name="formats" value="pdf" {{ "checked" if not e or "pdf" in e.formats }}> PDF</label>
+ <label class="inline"><input type="checkbox" name="formats" value="csv" {{ "checked" if not e or "csv" in e.formats }}> CSV</label>
+ <label class="inline"><input type="checkbox" name="include_anomalies" {{ "checked" if not e or e.include_anomalies }}> include anomalies</label>
+ <label class="inline"><input type="checkbox" name="enabled" {{ "checked" if not e or e.enabled }}> enabled</label>
+</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+ <div><div class="muted small">Points (trend reports)</div><input placeholder="Filter…" oninput="filterPicker(this,'pp')" style="width:100%;margin:4px 0">
+  <div class="picker" id="pp">{% for p in points %}<label data-text="{{ (p.device ~ ' ' ~ p.path)|lower }}"><input type="checkbox" name="point_ids" value="{{ p.id }}" {{ "checked" if e and p.id in e.point_ids }}> {{ p.display_name }} <span class="muted small">{{ p.device }} · {{ p.path }}</span></label>{% endfor %}</div></div>
+ <div><div class="muted small">Tenants (billing reports; none ticked = all active tenants)</div>
+  <div class="picker" style="margin-top:30px">{% for t in tenants %}<label><input type="checkbox" name="tenant_ids" value="{{ t.id }}" {{ "checked" if e and t.id in e.tenant_ids }}> {{ t.name }}</label>{% endfor %}</div></div>
+</div>
+<p><button>Save report</button>{% if e %} <a href="/reports">cancel</a>{% endif %}</p>
+</form>{% endif %}
+
+<h2>Recent runs</h2>
+<table><tr><th>When</th><th>Report</th><th>Period</th><th>Status</th><th>Files</th><th>Emailed to</th></tr>
+{% for r in runs %}<tr><td>{{ local(r.started_at) }}</td><td>{{ r.name }}</td><td class="small">{{ local(r.period_start, "%Y-%m-%d") }} → {{ local(r.period_end, "%Y-%m-%d") }}</td>
+<td><span class="pill {{ r.status }}">{{ r.status }}</span>{% if r.error %}<div class="small">{{ r.error }}</div>{% endif %}</td>
+<td class="small">{% for f in r.files %}<a href="/runs/{{ r.id }}/file/{{ loop.index0 }}">{{ file_name(f) }}</a><br>{% endfor %}</td><td class="small">{{ r.emailed_to|join(", ") }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No runs yet.</td></tr>{% endfor %}</table>
+{% endblock %}
+{% block scripts %}<script>
+function filterPicker(input,id){const q=input.value.toLowerCase();document.querySelectorAll('#'+id+' label').forEach(l=>l.style.display=l.dataset.text.includes(q)?'':'none')}
+</script>{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}Points{% endblock %}
+{% block content %}
+<h1>Recorded points</h1>
+<p class="muted">Every point here is trended and can go into any report. Add more from Devices → Browse points.</p>
+<p><input id="filter" placeholder="Filter…" size="40"></p>
+<table id="rows"><tr><th>Device</th><th>Point</th><th>Kind</th><th>Unit</th><th class="num">Latest</th><th>Quality</th><th>At</th><th></th></tr>
+{% for p in points %}{% set l = latest.get(p.key) %}
+<tr data-text="{{ (p.device ~ ' ' ~ p.path ~ ' ' ~ p.display_name)|lower }}">
+<td>{{ p.device }}</td><td><b>{{ p.display_name }}</b><div class="small muted">{{ p.path }}</div></td>
+{% if user.role == "admin" %}<td colspan="2"><form method="post" action="/points/{{ p.id }}" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <input type="hidden" name="display_name" value="{{ p.display_name }}">
+ <select name="kind">{% for k in kinds %}<option {{ "selected" if k == p.kind }}>{{ k }}</option>{% endfor %}</select>
+ <input name="unit" value="{{ p.unit }}" size="6" placeholder="unit">
+ <label class="inline"><input type="checkbox" name="enabled" {{ "checked" if p.enabled }}>on</label><button class="secondary">Save</button></form></td>
+{% else %}<td>{{ p.kind }}</td><td>{{ p.unit }}</td>{% endif %}
+<td class="num">{% if l %}{{ number(l.numeric_value) if l.numeric_value is not none else l.value_json }}{% else %}–{% endif %}</td>
+<td class="small">{{ l.quality if l else "" }}</td><td class="small">{{ local(l.timestamp, "%m-%d %H:%M:%S") if l else "" }}</td>
+<td><a href="/trends#{{ p.id }}">trend</a>{% if user.role == "admin" %}
+ <form class="inline" method="post" action="/points/{{ p.id }}/delete" onsubmit="return confirm('Stop recording this point?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">×</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No points yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}
+{% block scripts %}<script>
+document.getElementById('filter').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#rows tr[data-text]').forEach(r=>r.style.display=r.dataset.text.includes(q)?'':'none')});
+</script>{% endblock %}

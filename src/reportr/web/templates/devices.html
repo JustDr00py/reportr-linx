@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block title %}Devices{% endblock %}
+{% block content %}
+<h1>Devices</h1>
+<p class="muted">LOYTEC LINX (or any OPC UA server). reportr only reads from devices. Its client certificate fingerprint:
+<code>{{ fingerprint or "not created yet" }}</code>{% if user.role == "admin" %} · <a href="/settings/client-certificate">download client_cert.der</a>{% endif %}
+— trust it in the device's OPC UA settings.</p>
+<table><tr><th>Name</th><th>Endpoint</th><th>Security</th><th>Points</th><th>Status</th><th></th></tr>
+{% for d in devices %}{% set s = status.get(d.name) %}
+<tr><td><b>{{ d.name }}</b>{% if not d.enabled %} <span class="pill">disabled</span>{% endif %}</td><td><code>{{ d.endpoint }}</code></td>
+<td class="small">{{ "None (insecure)" if d.security_mode == "none" else d.security_policy ~ " SignAndEncrypt" }}<br>{{ "server cert: " ~ d.server_cert if d.server_cert else ("no server certificate yet" if d.security_mode != "none" else "") }}</td>
+<td class="num">{{ d.points }}</td>
+<td>{% if s %}<span class="pill {{ s.state }}">{{ s.state }}</span><div class="small muted">{{ s.message }}</div>{% else %}–{% endif %}</td>
+<td>{% if user.role == "admin" %}
+ <a class="button secondary" href="/devices/{{ d.id }}/browse">Browse points</a>
+ <form class="inline" method="post" action="/devices/{{ d.id }}/certificate"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Fetch server cert</button></form>
+ <details><summary>Edit</summary>
+  <form method="post" action="/devices/{{ d.id }}" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <label>Endpoint<input name="endpoint" value="{{ d.endpoint }}" size="34"></label>
+   <label>Security<select name="security_mode"><option value="sign_encrypt" {{ "selected" if d.security_mode != "none" }}>Basic256Sha256 SignAndEncrypt</option><option value="none" {{ "selected" if d.security_mode == "none" }}>None (lab only)</option></select></label>
+   <label>Username<input name="username" value="{{ d.username }}"></label>
+   <label>New password<input name="password" type="password" autocomplete="new-password"></label>
+   <label class="inline"><input type="checkbox" name="clear_password"> clear password</label>
+   <label>Sampling ms<input name="sampling_ms" type="number" min="100" value="{{ d.sampling_ms }}" style="width:90px"></label>
+   <label class="inline"><input type="checkbox" name="enabled" {{ "checked" if d.enabled }}> enabled</label>
+   <button>Save</button></form>
+  <form method="post" action="/devices/{{ d.id }}/delete" onsubmit="return confirm('Remove {{ d.name }}?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+   <label class="inline"><input type="checkbox" name="delete_data"> also delete its stored samples</label> <button class="danger">Remove device</button></form>
+ </details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No devices yet.</td></tr>{% endfor %}
+</table>
+{% if user.role == "admin" %}
+<h2>Add a device</h2>
+<form method="post" action="/devices" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Name (fixed later)<input name="name" required placeholder="LINX-103 AHU"></label>
+ <label>Endpoint<input name="endpoint" required placeholder="opc.tcp://192.168.1.20:4840" size="34"></label>
+ <label>Security<select name="security_mode"><option value="sign_encrypt">Basic256Sha256 SignAndEncrypt</option><option value="none">None (lab only)</option></select></label>
+ <label>Username<input name="username"></label><label>Password<input name="password" type="password" autocomplete="new-password"></label>
+ <label>Sampling ms<input name="sampling_ms" type="number" min="100" value="1000" style="width:90px"></label>
+ <input type="hidden" name="enabled" value="on"><button>Add device</button></form>
+{% endif %}
+{% endblock %}

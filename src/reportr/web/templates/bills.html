@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block title %}Bills {{ month }}{% endblock %}
+{% block content %}
+<h1>Tenant bills</h1>
+<form method="get" class="row"><label>Month<input type="month" name="month" value="{{ month }}"></label><button class="secondary">Show</button></form>
+{% if user.role == "admin" %}<form method="post" action="/bills/generate" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="month" value="{{ month }}">
+<button>Calculate / recalculate drafts for {{ month }}</button> <span class="muted small">Drafts are also calculated automatically on the 1st of each month. Final bills never change.</span></form>{% endif %}
+<table style="margin-top:12px"><tr><th>Tenant</th><th class="num">kWh</th><th class="num">Rate</th><th class="num">Amount</th><th>Status</th><th>Data</th><th></th></tr>
+{% for i in invoices %}<tr><td><a href="/tenants/{{ i.tenant_id }}">{{ i.tenant }}</a></td><td class="num">{{ number(i.kwh, 3) }}</td>
+<td class="num">{{ number(i.rate, 4) }}</td><td class="num"><b>{{ number(i.amount) }}</b> {{ i.currency }}</td>
+<td><span class="pill {{ i.status }}">{{ i.status }}</span>{% if i.emailed_at %}<div class="small muted">emailed {{ local(i.emailed_at) }}</div>{% endif %}</td>
+<td class="small">{% for m in i.details.meters %}{{ m.name }}: {{ m.start.method if m.start else "no data" }} → {{ m.end.method if m.end else "no data" }}{% if m.flags %} <span class="pill error">{{ m.flags|join(", ") }}</span>{% endif %}<br>{% endfor %}</td>
+<td><a class="button secondary" href="/bills/{{ i.id }}.pdf">PDF</a>
+{% if user.role == "admin" %}{% if i.status == "draft" %}
+ <form class="inline" method="post" action="/bills/{{ i.id }}/finalize" onsubmit="return confirm('Finalize? The bill is locked afterwards.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="month" value="{{ month }}"><button>Finalize</button></form>
+{% else %}
+ <form class="inline" method="post" action="/bills/{{ i.id }}/email"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="month" value="{{ month }}"><button class="secondary" {{ "disabled" if not i.emails }}>Email tenant</button></form>
+ <form class="inline" method="post" action="/bills/{{ i.id }}/reopen" onsubmit="return confirm('Reopen as draft?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="month" value="{{ month }}"><button class="danger">Reopen</button></form>
+{% endif %}{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No bills for {{ month }} yet.</td></tr>{% endfor %}
+{% if invoices %}<tr><th>Total</th><th></th><th></th><th class="num">{{ number(total) }}</th><th colspan="3"></th></tr>{% endif %}
+</table>
+{% endblock %}

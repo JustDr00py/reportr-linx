@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Tenants{% endblock %}
+{% block content %}
+<h1>Tenants</h1>
+<p class="muted">Each tenant has one or more meters (e.g. a WattNode per subpanel). Bills are calculated each month from the meters' kWh counters × the tenant's rate schedule.</p>
+<table><tr><th>Tenant</th><th>Emails</th><th>Rate schedule</th><th class="num">Meters</th><th>Status</th></tr>
+{% for t in tenants %}<tr><td><a href="/tenants/{{ t.id }}"><b>{{ t.name }}</b></a></td><td class="small">{{ t.emails|join(", ") }}</td>
+<td>{{ t.rate_schedule }}</td><td class="num">{{ t.meters }}</td><td>{{ "active" if t.active else "inactive" }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No tenants yet.</td></tr>{% endfor %}</table>
+{% if user.role == "admin" %}<h2>Add a tenant</h2>
+<form method="post" action="/tenants" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Name<input name="name" required placeholder="Suite 101 – Acme Co."></label>
+ <label>Bill emails (comma separated)<input name="emails" size="34"></label>
+ <label>Rate schedule<input name="rate_schedule" value="default" list="schedules"></label>
+ <datalist id="schedules">{% for s in schedules %}<option>{{ s }}</option>{% endfor %}</datalist>
+ <input type="hidden" name="active" value="on"><button>Add tenant</button></form>{% endif %}
+{% endblock %}

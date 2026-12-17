@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Rates{% endblock %}
+{% block content %}
+<h1>Energy rates</h1>
+<p class="muted">A flat price per kWh. A bill uses the rate in effect on the first day of its month, so adding a new rate never changes earlier bills. Tenants use the <b>default</b> schedule unless you give them another one.</p>
+<table><tr><th>Schedule</th><th>Effective from</th><th class="num">Price / kWh</th><th>Currency</th><th>Note</th><th></th></tr>
+{% for r in rates %}<tr><td>{{ r.schedule }}</td><td>{{ r.effective_from }}</td><td class="num">{{ number(r.price_per_kwh, 6) }}</td><td>{{ r.currency }}</td><td>{{ r.note }}</td>
+<td>{% if user.role == "admin" %}<form class="inline" method="post" action="/rates/{{ r.id }}/delete" onsubmit="return confirm('Delete this rate?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">×</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No rates yet. Bills need one.</td></tr>{% endfor %}</table>
+{% if user.role == "admin" %}<h2>Add a rate</h2>
+<form method="post" action="/rates" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Schedule<input name="schedule" value="default"></label><label>Price per kWh<input name="price_per_kwh" required placeholder="0.1845" size="10"></label>
+ <label>Currency<input name="currency" value="USD" size="4"></label><label>Effective from<input type="date" name="effective_from" required></label>
+ <label>Note<input name="note" placeholder="Utility tariff A-10, 2027"></label><button>Add rate</button></form>{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Health{% endblock %}
+{% block content %}
+<h1>Health</h1>
+{% set w = health.collector.writer %}
+<div class="grid">
+  <div class="card stat"><div class="muted small">Devices</div><div class="v">{{ health.counts.devices }}</div></div>
+  <div class="card stat"><div class="muted small">Points recording</div><div class="v">{{ health.counts.recording }} / {{ health.counts.points }}</div></div>
+  <div class="card stat"><div class="muted small">Newest sample</div><div class="v small">{{ local(health.newest_sample, "%Y-%m-%d %H:%M:%S") }}</div></div>
+  <div class="card stat"><div class="muted small">Samples written</div><div class="v">{{ "{:,}".format(w.written or 0) }}</div></div>
+  <div class="card stat"><div class="muted small">Queued / dropped</div><div class="v">{{ w.queued or 0 }} / {{ w.dropped or 0 }}</div></div>
+  <div class="card stat"><div class="muted small">Database</div><div class="v small">PostgreSQL{{ " + TimescaleDB" if health.timescale else " (plain)" }}</div></div>
+</div>
+{% if w.write_errors %}<div class="msg error">Database write errors: {{ w.write_errors }} — last: {{ w.last_error }}</div>{% endif %}
+<h2>Device connections</h2>
+<table><tr><th>Device</th><th>State</th><th>Points</th><th>Last sample</th><th>Device info</th><th>Message</th></tr>
+{% for name, s in health.collector.devices.items() %}
+<tr><td>{{ name }}</td><td><span class="pill {{ s.state }}">{{ s.state }}</span></td><td class="num">{{ s.subscribed }}</td>
+<td>{{ local(s.last_sample_at, "%Y-%m-%d %H:%M:%S") }}</td><td class="small">{{ s.device_info }}</td><td class="small">{{ s.message }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No enabled devices. Add one on the Devices page.</td></tr>{% endfor %}
+</table>
+{% if health.failed_reports %}<h2>Failed reports (7 days)</h2>
+<table><tr><th>Report</th><th>When</th><th>Error</th></tr>
+{% for r in health.failed_reports %}<tr><td>{{ r.name }}</td><td>{{ local(r.started_at) }}</td><td class="small">{{ r.error }}</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

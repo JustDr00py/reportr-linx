@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block title %}Browse {{ device.name }}{% endblock %}
+{% block content %}
+<h1>Browse {{ device.name }}</h1>
+<p class="muted">{{ rows|length }} variables. Tick the points to record and check their kind: <b>energy_counter</b> for cumulative kWh (e.g. WattNode <code>nvoPowerSumNR</code>), <b>power</b> for W/kW (<code>nvoPowerSum</code>). <a href="?refresh=1">Browse again</a></p>
+<p><input id="filter" placeholder="Filter by path or name…" size="40" autofocus> <label class="inline"><input type="checkbox" id="numericOnly"> hide text</label></p>
+<form method="post" action="/devices/{{ device.id }}/points"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><button>Record selected points</button> <span class="muted small" id="count">0 selected</span></p>
+<table id="rows"><tr><th></th><th>Path</th><th>Type</th><th>Unit</th><th>Kind</th></tr>
+{% for r in rows %}<tr data-text="{{ (r.point.path ~ ' ' ~ r.point.display_name)|lower }}" data-kind="{{ r.kind }}">
+<td>{% if r.recorded %}<span class="pill ok">recorded</span>{% else %}<input type="checkbox" name="node_id" value="{{ r.point.node_id }}">{% endif %}</td>
+<td>{{ r.point.path }}<div class="small muted">{{ r.point.node_id }}</div></td><td class="small">{{ r.point.data_type }}</td><td>{{ r.point.unit }}</td>
+<td>{% if not r.recorded %}<select name="kind:{{ r.point.node_id }}">{% for k in kinds %}<option {{ "selected" if k == r.kind }}>{{ k }}</option>{% endfor %}</select>{% else %}{{ r.kind }}{% endif %}</td></tr>{% endfor %}
+</table></form>
+{% endblock %}
+{% block scripts %}<script>
+const f=document.getElementById('filter'),n=document.getElementById('numericOnly'),c=document.getElementById('count');
+function apply(){const q=f.value.toLowerCase().trim();document.querySelectorAll('#rows tr[data-text]').forEach(r=>{r.style.display=(!q||r.dataset.text.includes(q))&&!(n.checked&&r.dataset.kind==='text')?'':'none'})}
+f.addEventListener('input',apply);n.addEventListener('change',apply);
+document.addEventListener('change',e=>{if(e.target.name==='node_id')c.textContent=document.querySelectorAll('input[name=node_id]:checked').length+' selected'});
+</script>{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if user.role == "admin" %}
+<h2>Email (SMTP)</h2>
+<form method="post" action="/settings/smtp" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Server<input name="host" value="{{ smtp.host }}" placeholder="smtp.office365.com"></label>
+ <label>Port<input name="port" type="number" value="{{ smtp.port }}" style="width:80px"></label>
+ <label>Security<select name="security">{% for s in ["starttls", "tls", "none"] %}<option {{ "selected" if smtp.security == s }}>{{ s }}</option>{% endfor %}</select></label>
+ <label>Username<input name="username" value="{{ smtp.username }}"></label>
+ <label>Password<input name="password" type="password" placeholder="{{ 'unchanged' if smtp.password else '' }}" autocomplete="new-password"></label>
+ <label>From address<input name="sender" value="{{ smtp.sender }}" placeholder="reports@example.com"></label>
+ <label>Send a test email to<input name="test_to" placeholder="you@example.com"></label>
+ <button>Save</button></form>
+
+<h2>Users</h2>
+<table><tr><th>User</th><th>Role</th><th>Last sign-in</th><th></th></tr>
+{% for u in users %}<tr><td>{{ u.username }}</td><td>{{ u.role }}</td><td>{{ local(u.last_login) }}</td>
+<td>{% if u.id != user.id %}<form class="inline" method="post" action="/settings/users/{{ u.id }}/delete" onsubmit="return confirm('Delete user?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">×</button></form>{% endif %}</td></tr>{% endfor %}</table>
+<form method="post" action="/settings/users" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Username<input name="username" required></label><label>Password (8+)<input name="password" type="password" required autocomplete="new-password"></label>
+ <label>Role<select name="role"><option value="viewer">viewer (read-only)</option><option value="admin">admin</option></select></label><button>Add user</button></form>
+{% endif %}
+<h2>My password</h2>
+<form method="post" action="/settings/password" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Current<input name="current" type="password" required autocomplete="current-password"></label>
+ <label>New (8+)<input name="new" type="password" required autocomplete="new-password"></label><button>Change password</button></form>
+<h2>System</h2>
+<table>
+<tr><td>Time zone (reports, billing months)</td><td><code>{{ config.site.timezone }}</code> — set <code>REPORTR_SITE_TIMEZONE</code> or <code>[site] timezone</code> in reportr.toml</td></tr>
+<tr><td>Raw sample retention</td><td>{{ config.site.retention_days }} days {{ "(forever)" if config.site.retention_days == 0 }}</td></tr>
+<tr><td>Data folder</td><td><code>{{ config.data_dir }}</code></td></tr>
+<tr><td>Client certificate fingerprint</td><td><code>{{ fingerprint }}</code></td></tr>
+</table>
+{% endblock %}

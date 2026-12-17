@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block title %}{{ tenant.name }}{% endblock %}
+{% block content %}
+<p><a href="/tenants">← Tenants</a></p>
+<h1>{{ tenant.name }}</h1>
+{% if user.role == "admin" %}
+<form method="post" action="/tenants" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ tenant.id }}">
+ <label>Name<input name="name" value="{{ tenant.name }}" required></label>
+ <label>Bill emails<input name="emails" value="{{ tenant.emails|join(', ') }}" size="34"></label>
+ <label>Rate schedule<input name="rate_schedule" value="{{ tenant.rate_schedule }}"></label>
+ <label>Notes (printed on bills)<input name="notes" value="{{ tenant.notes }}" size="30"></label>
+ <label>Status<select name="active"><option value="on" {{ "selected" if tenant.active }}>active</option><option value="off" {{ "selected" if not tenant.active }}>inactive</option></select></label>
+ <button>Save</button></form>{% endif %}
+
+<h2>Meters</h2>
+<table><tr><th>Meter</th><th>kWh counter</th><th>Power</th><th>Device monthly kWh</th><th class="num">Counter → kWh</th><th class="num">Multiplier</th><th>Active</th><th></th></tr>
+{% for m in meters %}<tr><td><b>{{ m.name }}</b></td><td>{{ m.kwh_device }} · {{ m.kwh_name }} <span class="muted small">{{ m.kwh_unit }}</span></td>
+<td>{{ m.power_name or "–" }}</td><td>{{ m.check_name or "–" }}</td><td class="num">× {{ m.kwh_scale.normalize() }}</td><td class="num">× {{ m.multiplier.normalize() }}</td>
+<td class="small">{{ m.active_from or "…" }} → {{ m.active_to or "…" }}</td>
+<td>{% if user.role == "admin" %}<form class="inline" method="post" action="/tenants/{{ tenant.id }}/meters/{{ m.id }}/delete" onsubmit="return confirm('Remove meter?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">×</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No meters yet.</td></tr>{% endfor %}</table>
+{% if user.role == "admin" %}
+<form method="post" action="/tenants/{{ tenant.id }}/meters" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Meter name<input name="name" placeholder="Subpanel 2A" required></label>
+ <label>kWh counter (nvoPowerSumNR)<select name="kwh_point_id" required>{% for p in points if p.kind == "energy_counter" %}<option value="{{ p.id }}">{{ p.device }} · {{ p.path }}</option>{% else %}<option value="">— record an energy_counter point first —</option>{% endfor %}</select></label>
+ <label>Power, optional (nvoPowerSum)<select name="power_point_id"><option value="">none</option>{% for p in points if p.kind in ("power", "analog") %}<option value="{{ p.id }}">{{ p.device }} · {{ p.path }}</option>{% endfor %}</select></label>
+ <label>Device monthly kWh, optional (cross-check)<select name="check_point_id"><option value="">none</option>{% for p in points %}<option value="{{ p.id }}">{{ p.device }} · {{ p.path }}</option>{% endfor %}</select></label>
+ <label title="1 if the counter is in kWh, 0.001 if it counts Wh">Counter → kWh<input name="kwh_scale" value="1" size="6"></label>
+ <label title="0.001 if power is in W">Power → kW<input name="power_scale" value="0.001" size="6"></label>
+ <label title="CT ratio or billing multiplier">Multiplier<input name="multiplier" value="1" size="5"></label>
+ <label>Active from<input type="date" name="active_from"></label><label>Active to<input type="date" name="active_to"></label>
+ <button>Add meter</button></form>{% endif %}
+
+<h2>Manual readings</h2>
+<p class="muted small">Optional. Enter a counter reading taken by hand, e.g. at the start of the first billing month before reportr was recording.</p>
+<table><tr><th>Meter</th><th>At</th><th class="num">Reading</th><th>Note</th><th></th></tr>
+{% for r in readings %}<tr><td>{{ r.meter }}</td><td>{{ local(r.at) }}</td><td class="num">{{ number(r.reading, 3) }}</td><td>{{ r.note }}</td>
+<td>{% if user.role == "admin" %}<form class="inline" method="post" action="/tenants/{{ tenant.id }}/readings/{{ r.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">×</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>
+{% if user.role == "admin" and meters %}
+<form method="post" action="/tenants/{{ tenant.id }}/readings" class="card row"><input type="hidden" name="csrf" value="{{ csrf }}">
+ <label>Meter<select name="meter_id">{% for m in meters %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></label>
+ <label>At ({{ tz }})<input type="datetime-local" name="at" required></label><label>Counter reading<input name="reading" required size="12"></label>
+ <label>Note<input name="note"></label><button>Add reading</button></form>{% endif %}
+
+<h2>Recent bills</h2>
+<table><tr><th>Month</th><th class="num">kWh</th><th class="num">Rate</th><th class="num">Amount</th><th>Status</th><th></th></tr>
+{% for i in invoices %}<tr><td>{{ i.period_start.strftime("%B %Y") }}</td><td class="num">{{ number(i.kwh, 3) }}</td><td class="num">{{ number(i.rate, 4) }}</td>
+<td class="num">{{ number(i.amount) }} {{ i.currency }}</td><td><span class="pill {{ i.status }}">{{ i.status }}</span></td><td><a href="/bills/{{ i.id }}.pdf">PDF</a></td></tr>
+{% else %}<tr><td colspan="6" class="muted">No bills yet.</td></tr>{% endfor %}</table>
+{% if user.role == "admin" %}<form method="post" action="/tenants/{{ tenant.id }}/delete" onsubmit="return confirm('Delete tenant?')" style="margin-top:20px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Delete tenant</button></form>{% endif %}
+{% endblock %}
