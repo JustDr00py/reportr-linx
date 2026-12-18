@@ -50,9 +50,31 @@ begin
   SitePage.Add('Time zone:', False); SitePage.Values[0] := 'America/Los_Angeles';
 end;
 
+{ True when reportr.toml already holds a real database connection: this is an update, so the
+  database, time zone and other settings are left alone. }
+function IsConfigured: Boolean;
+var Text: AnsiString;
+begin
+  Result := LoadStringFromFile(AddBackslash(WizardDirValue) + 'reportr.toml', Text) and
+            (Pos('reportr:PASSWORD@', String(Text)) = 0);
+end;
+
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = ServerPage.ID) and (DbPage.SelectedValueIndex = 0);
+  Result := False;
+  if (PageID = DbPage.ID) or (PageID = ServerPage.ID) or (PageID = SitePage.ID) then
+    Result := IsConfigured or ((PageID = ServerPage.ID) and (DbPage.SelectedValueIndex = 0));
+end;
+
+{ An update cannot replace files that the running service holds open. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Code: Integer;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\reportr-service.exe')) then begin
+    Exec(ExpandConstant('{sys}\net.exe'), 'stop reportr', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(2000);
+  end;
 end;
 
 procedure SetToml(Key, Value: String);
@@ -66,10 +88,9 @@ begin
   end;
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure ConfigureFirstInstall;
 var Code: Integer; Args, DataDir: String;
 begin
-  if CurStep = ssPostInstall then begin
     SetToml('timezone', SitePage.Values[0]);
     DataDir := ExpandConstant('{commonappdata}\reportr');
     StringChangeEx(DataDir, '\', '/', True);  { backslashes are escapes in TOML }
@@ -86,6 +107,13 @@ begin
       SetToml('url', 'host=' + ServerPage.Values[0] + ' port=' + ServerPage.Values[1] +
               ' dbname=' + ServerPage.Values[2] + ' user=' + ServerPage.Values[3] +
               ' password=''' + ServerPage.Values[4] + '''');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var Code: Integer;
+begin
+  if CurStep = ssPostInstall then begin
+    if not IsConfigured then ConfigureFirstInstall;
     Exec(ExpandConstant('{app}\reportr-service.exe'), 'install', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
     Exec(ExpandConstant('{app}\reportr-service.exe'), 'start', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
   end;

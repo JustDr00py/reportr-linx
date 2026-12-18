@@ -46,6 +46,9 @@ Run `dist\reportr-setup.exe`. It asks where the data goes:
 
 reportr is installed as the `reportr` service (WinSW). It starts at boot and restarts on failure. Logs are in `C:\Program Files\reportr\logs`, data in `C:\ProgramData\reportr`, and the UI at `http://localhost:8080`. Configuration lives in `C:\Program Files\reportr\reportr.toml` (see `deploy/windows/reportr.example.toml`); restart the service after editing it.
 
+### Updating the Windows service
+Run `build.ps1` again, then the new `dist\reportr-setup.exe` on each PC. It stops the service, replaces the program and starts it again; `reportr.toml`, the database and `C:\ProgramData\reportr` are kept, and database migrations run at start-up. Back up the database first.
+
 ## First steps
 1. Sign in as `admin` with the generated password (in `initial-admin-password.txt` in the data folder). Change it under Settings, then delete the file.
 2. **Settings**: enter the SMTP server and send a test email.
