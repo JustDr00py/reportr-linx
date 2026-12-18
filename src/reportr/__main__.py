@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import hashlib
 import logging
 import os
@@ -21,6 +20,9 @@ from reportr.db.pool import Database
 from reportr.secrets_store import SecretBox, load_or_create_key
 
 _logger = logging.getLogger("reportr")
+# psycopg's async connections need a selector loop; uvicorn's own default on Windows is the
+# proactor loop, and it ignores the event loop policy.
+EVENT_LOOP = "asyncio:SelectorEventLoop"
 ADMIN_PASSWORD_FILE = "initial-admin-password.txt"
 
 
@@ -132,12 +134,9 @@ def main(argv: list[str] | None = None) -> int:
         _logger.info("Database migrated: %s", ", ".join(result.applied))
     if args.migrate_only:
         return 0
-    if sys.platform == "win32":
-        # psycopg's async connections need the selector loop on Windows.
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     app = build_app(config, collect=not args.no_collector, schedule=not args.no_scheduler)
     uvicorn.run(app, host=config.http.host, port=config.http.port, log_level="warning",
-                proxy_headers=False, loop="asyncio")
+                proxy_headers=False, loop=EVENT_LOOP)
     return 0
 
 

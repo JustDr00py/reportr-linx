@@ -67,11 +67,13 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var Code: Integer; Args: String;
+var Code: Integer; Args, DataDir: String;
 begin
   if CurStep = ssPostInstall then begin
     SetToml('timezone', SitePage.Values[0]);
-    SetToml('data_dir', ExpandConstant('{commonappdata}\reportr'));
+    DataDir := ExpandConstant('{commonappdata}\reportr');
+    StringChangeEx(DataDir, '\', '/', True);  { backslashes are escapes in TOML }
+    SetToml('data_dir', DataDir);
     if DbPage.SelectedValueIndex = 0 then begin
       Args := '-ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\install-database.ps1') +
               '" -Install -ConfigPath "' + ExpandConstant('{app}\reportr.toml') + '"';

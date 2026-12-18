@@ -116,8 +116,8 @@ def load_config(path: str | Path | None = None, environ: dict[str, str] | None =
     if path is None and environ.get("REPORTR_CONFIG"):
         path = environ["REPORTR_CONFIG"]
     if path is not None:
-        with open(path, "rb") as handle:
-            file_values = tomllib.load(handle)
+        # utf-8-sig: Windows editors and PowerShell may save the file with a byte-order mark.
+        file_values = tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
     defaults = Config()
     sections = {item.name: getattr(defaults, item.name) for item in fields(defaults)}
     unknown_sections = set(file_values) - set(sections)
