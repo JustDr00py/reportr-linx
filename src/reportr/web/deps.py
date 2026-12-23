@@ -89,9 +89,16 @@ def csrf_token(request: Request) -> str:
     return token
 
 
-async def checked_form(request: Request) -> FormData:
-    """The submitted form, after checking its CSRF token against the session."""
-    form = await request.form()
+async def checked_form(request: Request, *, per_point: bool = False) -> FormData:
+    """The submitted form, after checking its CSRF token against the session.
+
+    Forms that list points (``per_point``) send up to two fields for each one, which passes
+    Starlette's default limit of 1000 on larger devices. Only use it on admin routes.
+    """
+    max_fields = 1000
+    if per_point:
+        max_fields += 2 * ctx(request).config.collector.browse_max_nodes
+    form = await request.form(max_fields=max_fields)
     expected = request.session.get("csrf", "")
     if not expected or not hmac.compare_digest(str(form.get("csrf", "")), expected):
         raise Forbidden()

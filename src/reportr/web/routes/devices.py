@@ -205,7 +205,7 @@ async def browse(device_id: int, request: Request, refresh: int = 0, current=Dep
 
 @router.post("/devices/{device_id}/points")
 async def add_points(device_id: int, request: Request, current=Depends(admin)):
-    form = await checked_form(request)
+    form = await checked_form(request, per_point=True)
     context = ctx(request)
     device = await context.db.fetchone("SELECT name FROM devices WHERE id = %s", (device_id,))
     cached = _browse_cache.get(device_id)

@@ -59,7 +59,11 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
             assert len(node_ids) == 4
             # The kinds were guessed from names and types.
             assert re.search(r'nvoPowerSumNR.*?<option selected>energy_counter', browse.text, re.S)
-            await client.post("/devices/1/points", data={"csrf": csrf, "node_id": node_ids})
+            # The page sends a kind for every listed point, ticked or not: thousands on big devices.
+            unticked = {f"kind:ns=2;i={i}": "analog" for i in range(100_000, 120_000)}
+            recorded = await client.post("/devices/1/points", data={
+                "csrf": csrf, "node_id": node_ids, **unticked})
+            assert recorded.status_code == 303, recorded.text
 
             for _ in range(50):
                 points = await client.get("/points")
@@ -101,6 +105,9 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
             await client.post("/reports", data={"csrf": csrf, "name": "Daily AHU", "kind": "trend",
                                                  "period": "daily", "point_ids": ["2", "3"],
                                                  "formats": ["pdf", "csv"], "enabled": "on"})
+            many = await client.post("/reports", data={"csrf": csrf, "name": "", "kind": "trend",
+                                                       "point_ids": [str(i) for i in range(1500)]})
+            assert many.status_code == 303, many.text   # refused for its name, not its size
             run = await client.post("/reports/1/run", data={"csrf": csrf})
             assert run.status_code == 303, run.text[:2000]
             reports = await client.get("/reports")

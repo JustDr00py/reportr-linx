@@ -35,7 +35,7 @@ async def reports_page(request: Request, edit: int | None = None, current=Depend
 
 @router.post("/reports")
 async def save_definition(request: Request, current=Depends(admin)):
-    form = await checked_form(request)
+    form = await checked_form(request, per_point=True)
     try:
         kind = "billing" if form.get("kind") == "billing" else "trend"
         period = "monthly" if kind == "billing" else str(form.get("period", "daily"))
