@@ -40,3 +40,32 @@ async def test_browse_and_subscribe_to_server_variable(opc_server, unused_opcua_
     assert sample.value == 42.5
     assert sample.quality == "Good"
     await client.disconnect()
+
+
+async def test_create_session_sends_the_servers_own_application_uri(unused_opcua_port, monkeypatch):
+    # Strict servers (LINX) answer BadServerUriInvalid unless CreateSession names their own
+    # ApplicationUri; asyncua alone would send a guess built from the host name.
+    from asyncua.client.ua_client import UaClient
+
+    sent = []
+    original = UaClient.create_session
+
+    async def record(self, params):
+        sent.append(params.ServerUri)
+        return await original(self, params)
+
+    monkeypatch.setattr(UaClient, "create_session", record)
+    server = Server()
+    await server.init()
+    endpoint = f"opc.tcp://127.0.0.1:{unused_opcua_port}/strict/"
+    server.set_endpoint(endpoint)
+    await server.set_application_uri("urn:linx:strict-server")
+    await server.start()
+    try:
+        client = OpcUaClient(endpoint, allow_insecure=True)
+        await client.connect()
+        await client.disconnect()
+    finally:
+        await server.stop()
+
+    assert sent == ["urn:linx:strict-server"]

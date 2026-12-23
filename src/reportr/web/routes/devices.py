@@ -35,6 +35,31 @@ def guess_kind(point: DataPoint) -> str:
     return "analog"
 
 
+def _new_folder(name: str) -> dict:
+    return {"name": name, "folders": {}, "rows": [], "total": 0, "recorded": 0, "open": False}
+
+
+def browse_tree(rows: list[dict]) -> dict:
+    """Nest the browse rows into the device's folders, following each point's path."""
+    root = _new_folder("")
+    for row in rows:
+        *parents, leaf = row["point"].path.split("/")
+        row["name"] = leaf or row["point"].display_name
+        folder = root
+        for name in [None, *parents]:
+            if name is not None:
+                folder = folder["folders"].setdefault(name, _new_folder(name))
+            folder["total"] += 1
+            folder["recorded"] += bool(row["recorded"])
+        folder["rows"].append(row)
+    # Start with the top level open, through folders that hold nothing but one folder.
+    folder = root
+    while len(folder["folders"]) == 1 and not folder["rows"]:
+        folder = next(iter(folder["folders"].values()))
+        folder["open"] = True
+    return root
+
+
 def _device_form(form) -> dict:
     name = str(form.get("name", "")).strip()
     endpoint = str(form.get("endpoint", "")).strip()
@@ -174,7 +199,8 @@ async def browse(device_id: int, request: Request, refresh: int = 0, current=Dep
         "SELECT node_id FROM points WHERE device_id = %s", (device_id,))}
     rows = [{"point": point, "kind": guess_kind(point), "recorded": point.node_id in recorded}
             for point in sorted(points, key=lambda p: p.path.casefold())]
-    return render(request, "browse.html", current, device=device, rows=rows, kinds=KINDS)
+    return render(request, "browse.html", current, device=device, rows=rows,
+                  tree=browse_tree(rows), kinds=KINDS)
 
 
 @router.post("/devices/{device_id}/points")

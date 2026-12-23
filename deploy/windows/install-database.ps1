@@ -10,6 +10,14 @@ param(
     [string]$SuperPassword = ""
 )
 $ErrorActionPreference = "Stop"
+# The installer runs this hidden: keep a log, and never wait for input.
+$logDir = "C:\ProgramData\reportr"
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+Start-Transcript -Path (Join-Path $logDir "install-database.log") -Append | Out-Null
+# Windows PowerShell 5.1 downloads very slowly while it draws a progress bar.
+$ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+function Step($Text) { Write-Host "$(Get-Date -Format 'HH:mm:ss')  $Text" }
 function New-Secret { -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ }) }
 $pgRoot = "C:\Program Files\PostgreSQL\16"
 $temp = Join-Path $env:TEMP "reportr-db"
@@ -23,9 +31,14 @@ function Assert-Ok($What) { if ($LASTEXITCODE -ne 0) { throw "$What failed (exit
 
 if ($Install -and -not (Test-Path "$pgRoot\bin\psql.exe")) {
     $pgInstaller = Join-Path $temp "postgresql.exe"
-    Invoke-WebRequest "https://get.enterprisedb.com/postgresql/postgresql-$PgVersion-windows-x64.exe" -OutFile $pgInstaller
-    & $pgInstaller --mode unattended --unattendedmodeui none --superpassword $SuperPassword `
-        --serverport $Port --servicename postgresql-x64-16 --enable-components server,commandlinetools | Out-Null
+    Step "Downloading PostgreSQL $PgVersion"
+    Invoke-WebRequest "https://get.enterprisedb.com/postgresql/postgresql-$PgVersion-windows-x64.exe" -OutFile $pgInstaller -UseBasicParsing
+    Step "Installing PostgreSQL (a few minutes)"
+    $p = Start-Process -FilePath $pgInstaller -Wait -PassThru -ArgumentList @(
+        "--mode", "unattended", "--unattendedmodeui", "none", "--superpassword", $SuperPassword,
+        "--serverport", $Port, "--servicename", "postgresql-x64-16", "--enable-components", "server,commandlinetools")
+    if ($p.ExitCode -ne 0) { throw "The PostgreSQL installer failed (exit code $($p.ExitCode)); see the bitrock_installer log in $env:TEMP" }
+    if (-not (Test-Path "$pgRoot\bin\psql.exe")) { throw "PostgreSQL did not install to $pgRoot" }
     # Keep the superuser password for the administrator; nothing else uses it.
     New-Item -ItemType Directory -Force -Path (Split-Path $secretFile) | Out-Null
     Set-Content -Path $secretFile -Value $SuperPassword
@@ -33,27 +46,46 @@ if ($Install -and -not (Test-Path "$pgRoot\bin\psql.exe")) {
 }
 if ($Install) {
     $tsZip = Join-Path $temp "timescaledb.zip"
-    Invoke-WebRequest "https://github.com/timescale/timescaledb/releases/download/$TimescaleVersion/timescaledb-postgresql-16-windows-amd64.zip" -OutFile $tsZip
+    Step "Downloading TimescaleDB $TimescaleVersion"
+    Invoke-WebRequest "https://github.com/timescale/timescaledb/releases/download/$TimescaleVersion/timescaledb-postgresql-16-windows-amd64.zip" -OutFile $tsZip -UseBasicParsing
+    if (Test-Path "$temp\ts") { Remove-Item "$temp\ts" -Recurse -Force }
     Expand-Archive $tsZip -DestinationPath "$temp\ts" -Force
-    $setup = Get-ChildItem "$temp\ts" -Recurse -Filter "setup.exe" | Select-Object -First 1
-    & $setup.FullName --yes --pgconfig "$pgRoot\bin\pg_config.exe" --conf-path "$pgRoot\data\postgresql.conf"
+    # Copy the files ourselves: Timescale's setup.exe asks questions and would wait forever here.
+    Step "Installing TimescaleDB into PostgreSQL"
+    $dlls = Get-ChildItem "$temp\ts" -Recurse -Filter "*.dll"
+    if (-not $dlls) { throw "The TimescaleDB download has no DLLs" }
+    $dlls | Copy-Item -Destination "$pgRoot\lib" -Force
+    Get-ChildItem "$temp\ts" -Recurse -Include "*.control", "*.sql" | Copy-Item -Destination "$pgRoot\share\extension" -Force
+    $conf = "$pgRoot\data\postgresql.conf"
+    $lines = Get-Content $conf | Where-Object { $_ -notmatch '^\s*shared_preload_libraries\s*=' }
+    $lines += "shared_preload_libraries = 'timescaledb'"
+    Set-Content -Path $conf -Value $lines -Encoding ASCII
+    Step "Restarting PostgreSQL"
     Restart-Service postgresql-x64-16
+    Start-Sleep -Seconds 3
 }
 
 $env:PGPASSWORD = $SuperPassword
 $password = New-Secret
 $psql = "$pgRoot\bin\psql.exe"
-& $psql -U postgres -p $Port -h localhost -v ON_ERROR_STOP=1 -c "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'reportr') THEN CREATE ROLE reportr LOGIN; END IF; END `$`$;"
-& $psql -U postgres -p $Port -h localhost -v ON_ERROR_STOP=1 -c "ALTER ROLE reportr PASSWORD '$password';"
+if (-not (Test-Path $psql)) { throw "psql.exe not found in $pgRoot\bin: is PostgreSQL 16 installed?" }
+# -w: fail instead of asking for a password nobody can type in a hidden window.
+$env:PGCONNECT_TIMEOUT = "15"
+Step "Creating the reportr database"
+& $psql -w -U postgres -p $Port -h localhost -v ON_ERROR_STOP=1 -c "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'reportr') THEN CREATE ROLE reportr LOGIN; END IF; END `$`$;"
+Assert-Ok "Signing in to PostgreSQL as postgres (wrong superuser password? see $secretFile)"
+& $psql -w -U postgres -p $Port -h localhost -v ON_ERROR_STOP=1 -c "ALTER ROLE reportr PASSWORD '$password';"
 Assert-Ok "Creating the reportr database user"
-$exists = & $psql -U postgres -p $Port -h localhost -tAc "SELECT 1 FROM pg_database WHERE datname = 'reportr'"
-if (-not $exists) { & $psql -U postgres -p $Port -h localhost -v ON_ERROR_STOP=1 -c "CREATE DATABASE reportr OWNER reportr;"; Assert-Ok "Creating the reportr database" }
+$exists = & $psql -w -U postgres -p $Port -h localhost -tAc "SELECT 1 FROM pg_database WHERE datname = 'reportr'"
+if (-not $exists) { & $psql -w -U postgres -p $Port -h localhost -v ON_ERROR_STOP=1 -c "CREATE DATABASE reportr OWNER reportr;"; Assert-Ok "Creating the reportr database" }
 # The extension needs a superuser; reportr itself runs without superuser rights.
-& $psql -U postgres -p $Port -h localhost -d reportr -c "CREATE EXTENSION IF NOT EXISTS timescaledb;"
+& $psql -w -U postgres -p $Port -h localhost -d reportr -c "CREATE EXTENSION IF NOT EXISTS timescaledb;"
+if ($LASTEXITCODE -ne 0) { Write-Warning "TimescaleDB is not enabled; reportr still works on plain PostgreSQL." }
 Remove-Item Env:\PGPASSWORD
 
 $url = "postgresql://reportr:$password@localhost:$Port/reportr"
 $text = Get-Content $ConfigPath -Raw
 $text = $text -replace 'url = ".*"', "url = `"$url`""
 Set-Content -Path $ConfigPath -Value $text -Encoding UTF8
-Write-Host "Database ready; reportr.toml updated."
+Step "Database ready; reportr.toml updated."
+Stop-Transcript | Out-Null

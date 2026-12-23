@@ -1,20 +1,44 @@
 {% extends "base.html" %}{% block title %}Browse {{ device.name }}{% endblock %}
+{% macro contents(folder) %}
+{% for child in folder.folders.values() %}<details class="folder"{{ " open" if child.open }}><summary>{{ child.name or "(unnamed)" }} <span class="muted small">{{ child.total }}{% if child.recorded %} · {{ child.recorded }} recorded{% endif %}</span></summary>
+<div class="children">{{ contents(child) }}</div></details>
+{% endfor %}
+{% for r in folder.rows %}<div class="point" data-text="{{ (r.point.path ~ ' ' ~ r.point.display_name)|lower }}" data-kind="{{ r.kind }}">
+<label class="inline" title="{{ r.point.path }}&#10;{{ r.point.node_id }}">{% if r.recorded %}<span class="pill ok">recorded</span>{% else %}<input type="checkbox" name="node_id" value="{{ r.point.node_id }}">{% endif %}<span>{{ r.name }}{% if r.point.display_name != r.name %} <span class="muted small">{{ r.point.display_name }}</span>{% endif %}</span></label>
+<span class="small muted">{{ r.point.data_type }}{% if r.point.unit %} · {{ r.point.unit }}{% endif %}</span>
+{% if not r.recorded %}<select name="kind:{{ r.point.node_id }}" aria-label="Kind of {{ r.name }}">{% for k in kinds %}<option {{ "selected" if k == r.kind }}>{{ k }}</option>{% endfor %}</select>{% else %}<span class="small">{{ r.kind }}</span>{% endif %}</div>
+{% endfor %}
+{% endmacro %}
 {% block content %}
 <h1>Browse {{ device.name }}</h1>
-<p class="muted">{{ rows|length }} variables. Tick the points to record and check their kind: <b>energy_counter</b> for cumulative kWh (e.g. WattNode <code>nvoPowerSumNR</code>), <b>power</b> for W/kW (<code>nvoPowerSum</code>). <a href="?refresh=1">Browse again</a></p>
-<p><input id="filter" placeholder="Filter by path or name…" size="40" autofocus> <label class="inline"><input type="checkbox" id="numericOnly"> hide text</label></p>
+<p class="muted">{{ rows|length }} variables. Open the folders, tick the points to record and check their kind: <b>energy_counter</b> for cumulative kWh (e.g. WattNode <code>nvoPowerSumNR</code>), <b>power</b> for W/kW (<code>nvoPowerSum</code>). <a href="?refresh=1">Browse again</a></p>
+<p><input id="filter" placeholder="Filter by path or name…" size="40" autofocus> <label class="inline"><input type="checkbox" id="numericOnly"> hide text</label>
+<button type="button" class="secondary" id="expand">Expand all</button> <button type="button" class="secondary" id="collapse">Collapse all</button></p>
 <form method="post" action="/devices/{{ device.id }}/points"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p><button>Record selected points</button> <span class="muted small" id="count">0 selected</span></p>
-<table id="rows"><tr><th></th><th>Path</th><th>Type</th><th>Unit</th><th>Kind</th></tr>
-{% for r in rows %}<tr data-text="{{ (r.point.path ~ ' ' ~ r.point.display_name)|lower }}" data-kind="{{ r.kind }}">
-<td>{% if r.recorded %}<span class="pill ok">recorded</span>{% else %}<input type="checkbox" name="node_id" value="{{ r.point.node_id }}">{% endif %}</td>
-<td>{{ r.point.path }}<div class="small muted">{{ r.point.node_id }}</div></td><td class="small">{{ r.point.data_type }}</td><td>{{ r.point.unit }}</td>
-<td>{% if not r.recorded %}<select name="kind:{{ r.point.node_id }}">{% for k in kinds %}<option {{ "selected" if k == r.kind }}>{{ k }}</option>{% endfor %}</select>{% else %}{{ r.kind }}{% endif %}</td></tr>{% endfor %}
-</table></form>
+<div class="tree" id="tree">{{ contents(tree) }}</div>
+<p class="muted" id="nomatch" hidden>No points match.</p></form>
 {% endblock %}
 {% block scripts %}<script>
 const f=document.getElementById('filter'),n=document.getElementById('numericOnly'),c=document.getElementById('count');
-function apply(){const q=f.value.toLowerCase().trim();document.querySelectorAll('#rows tr[data-text]').forEach(r=>{r.style.display=(!q||r.dataset.text.includes(q))&&!(n.checked&&r.dataset.kind==='text')?'':'none'})}
+const points=[...document.querySelectorAll('#tree .point')],folders=[...document.querySelectorAll('#tree .folder')];
+let before=null; // which folders were open before filtering
+function apply(){
+  const q=f.value.toLowerCase().trim(),used=new Set();let shown=0;
+  for(const p of points){
+    const show=(!q||p.dataset.text.includes(q))&&!(n.checked&&p.dataset.kind==='text');
+    p.hidden=!show;
+    if(show){shown++;for(let d=p.parentElement.closest('.folder');d&&!used.has(d);d=d.parentElement.closest('.folder'))used.add(d)}
+  }
+  if(q&&!before)before=folders.map(d=>d.open);
+  folders.forEach((d,i)=>{d.hidden=!used.has(d);if(q)d.open=used.has(d);else if(before)d.open=before[i]});
+  if(!q)before=null;
+  document.getElementById('nomatch').hidden=shown>0;
+}
+function count(){c.textContent=document.querySelectorAll('input[name=node_id]:checked').length+' selected'}
 f.addEventListener('input',apply);n.addEventListener('change',apply);
-document.addEventListener('change',e=>{if(e.target.name==='node_id')c.textContent=document.querySelectorAll('input[name=node_id]:checked').length+' selected'});
+document.getElementById('expand').addEventListener('click',()=>folders.forEach(d=>d.open=true));
+document.getElementById('collapse').addEventListener('click',()=>folders.forEach(d=>d.open=false));
+document.addEventListener('change',e=>{if(e.target.name==='node_id')count()});
+apply();count();
 </script>{% endblock %}

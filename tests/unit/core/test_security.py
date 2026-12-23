@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -36,10 +36,11 @@ async def test_opcua_configures_certificate_security_before_connecting(tmp_path)
     client._client.connect = AsyncMock()
     # The live server-certificate pre-check needs a real server; it is covered by
     # tests/integration/test_server_certificate_check.py.
-    client._check_server_certificate = AsyncMock()
+    client._server_endpoints = AsyncMock(return_value=[])
+    client._check_server_certificate = Mock()
 
     await client.connect()
 
-    client._check_server_certificate.assert_awaited_once()
+    client._check_server_certificate.assert_called_once_with([])
     client._client.set_security.assert_awaited_once()
     client._client.connect.assert_awaited_once()

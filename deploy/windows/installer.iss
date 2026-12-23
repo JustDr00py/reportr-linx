@@ -1,4 +1,4 @@
-; Inno Setup script for reportr (built by build.ps1 with /DSourceDir=<dist\windows>).
+; Inno Setup script for reportr (built by build.ps1 with /DSourceDir=<dist\windows\yyyyMMdd-HHmmss>).
 #define AppVersion "0.1.0"
 [Setup]
 AppName=reportr

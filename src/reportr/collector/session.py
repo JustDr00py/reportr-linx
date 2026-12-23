@@ -68,6 +68,9 @@ def describe_connect_failure(error: BaseException, logged_codes: set[str]) -> st
         )
     if codes & LOGIN_CODES:
         return "Login rejected: check the username and password for this device."
+    if "BadServerUriInvalid" in codes:
+        return ("The device rejected the server URI reportr sent (BadServerUriInvalid). Check "
+                "that the endpoint URL is the one the device lists for itself.")
     certificate_codes = sorted(
         code for code in codes if code.startswith("BadCertificate") or code == "BadSecurityChecksFailed"
     )

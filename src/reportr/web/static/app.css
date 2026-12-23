@@ -26,3 +26,8 @@ form.inline{display:inline}.row{display:flex;flex-wrap:wrap;align-items:flex-end
 #chart{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;min-height:420px}
 .login{max-width:340px;margin:80px auto}.login label{display:flex;margin:0 0 10px}.login input{width:100%}
 details summary{cursor:pointer;color:var(--accent)}
+.tree{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px}.tree [hidden]{display:none}
+.tree summary{padding:4px;color:var(--fg);border-radius:4px}.tree summary:hover,.tree .point:hover{background:#f3f4f6}
+.tree .children{margin-left:9px;padding-left:14px;border-left:1px solid var(--line)}
+.tree .point{display:grid;grid-template-columns:minmax(0,1fr) 150px 140px;gap:10px;align-items:center;padding:2px 4px}
+.tree .point label{margin:0;overflow-wrap:anywhere}.tree .point select{padding:2px 5px}

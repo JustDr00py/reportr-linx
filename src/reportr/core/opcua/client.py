@@ -138,18 +138,52 @@ class OpcUaClient:
         if self._on_connection_lost is not None:
             await self._on_connection_lost(error)
 
-    async def _check_server_certificate(self) -> None:
-        """Compare the saved server certificate with the one the server presents (read-only,
-        no session), so a wrong or overwritten file is named instead of failing obscurely."""
+    def _check_server_certificate(self, endpoints: list) -> None:
+        """Compare the saved server certificate with the one the server presents, so a wrong
+        or overwritten file is named instead of failing obscurely."""
         saved = Path(self._security.server_certificate).read_bytes()
-        endpoints = await Client(self.endpoint, timeout=self._timeout).connect_and_get_server_endpoints()
         offered = {item.ServerCertificate for item in endpoints if item.ServerCertificate}
         if offered and saved not in offered:
             raise ServerCertificateMismatch(fingerprint_of(saved), fingerprint_of(next(iter(offered))))
 
+    def _send_server_uri(self, endpoints: list) -> None:
+        """asyncua puts a guess (urn:<host>) in CreateSession's ServerUri; strict servers
+        reject anything but their own ApplicationUri with BadServerUriInvalid. Send the URI
+        the server itself reports in GetEndpoints."""
+        server_uri = next(
+            (item.Server.ApplicationUri for item in endpoints
+             if item.Server is not None and item.Server.ApplicationUri),
+            None,
+        )
+        if not server_uri:
+            return
+        uaclient = self._client.uaclient
+        original = uaclient.create_session
+
+        async def create_session(params):
+            params.ServerUri = server_uri
+            return await original(params)
+
+        uaclient.create_session = create_session
+
+    async def _server_endpoints(self) -> list:
+        """GetEndpoints needs no session or security, so it is safe to ask before connecting."""
+        try:
+            return await Client(self.endpoint, timeout=self._timeout).connect_and_get_server_endpoints()
+        except Exception:
+            if self._security is not None:
+                raise
+            return []  # insecure connections still try with asyncua's defaults
+
     async def connect(self) -> None:
+        if self._security is None and not self._allow_insecure:
+            raise ValueError(
+                "Configure certificate security or explicitly enable insecure connections"
+            )
+        endpoints = await self._server_endpoints()
+        self._send_server_uri(endpoints)
         if self._security is not None:
-            await self._check_server_certificate()
+            self._check_server_certificate(endpoints)
             policy = getattr(
                 security_policies, f"SecurityPolicy{self._security.policy}", None
             )
@@ -160,10 +194,6 @@ class OpcUaClient:
                 certificate=self._security.certificate,
                 private_key=self._security.private_key,
                 server_certificate=self._security.server_certificate,
-            )
-        elif not self._allow_insecure:
-            raise ValueError(
-                "Configure certificate security or explicitly enable insecure connections"
             )
         await self._client.connect()
 

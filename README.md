@@ -36,10 +36,11 @@ Test email without a real mail server: `docker compose --profile mailtest up -d`
 
 ## Install: Windows service
 
-Build on a Windows PC with Python 3.12 (and Inno Setup 6 for the installer):
+Build on a Windows PC with Python 3.11, 3.12 or 3.13 from python.org (and Inno Setup 6 for the installer):
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\windows\build.ps1
 ```
+The script uses the newest supported Python it finds. To choose one, add `-Python "C:\path\to\python.exe"`.
 Run `dist\reportr-setup.exe`. It asks where the data goes:
 - **Install PostgreSQL 16 + TimescaleDB on this PC** (default). This downloads both and installs them as a Windows service, creates a `reportr` database and user with a random password, and writes it into `reportr.toml`.
 - **Use an existing PostgreSQL server**: enter host, port, database, user and password. Without TimescaleDB, reportr works on plain PostgreSQL. Trends then aggregate on the fly, which is fine for a few hundred points.
