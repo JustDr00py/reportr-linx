@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -75,6 +76,57 @@ def _reading_json(reading, tz: ZoneInfo) -> dict | None:
         "method": reading.method,
         "source_at": reading.source_at.astimezone(tz).isoformat() if reading.source_at else None,
     }
+
+
+UNIT_KWH = {"wh": Decimal("0.001"), "kwh": Decimal(1), "mwh": Decimal(1000)}
+
+
+def unit_scale(unit: str) -> Decimal:
+    """Counter units -> kWh from the point's unit text; anything unknown counts as kWh."""
+    return UNIT_KWH.get(re.sub(r"[^a-z]", "", unit.lower()), Decimal(1))
+
+
+@dataclass
+class PointCost:
+    kwh: Decimal | None        # None = no readings in the period
+    rate: Decimal | None       # None = no rate in effect
+    currency: str
+    amount: Decimal | None
+    flags: list[str]
+
+
+async def point_costs(db: Database, points: list[dict], schedule: str, start: datetime,
+                      end: datetime, tz: ZoneInfo) -> dict[int, PointCost]:
+    """kWh used x rate per energy counter (point id -> cost), for report tables.
+
+    Same calculation as a bill, with the rate in effect on the first day of the period. A
+    counter that is a tenant meter uses that meter's scale, multiplier and manual readings;
+    other counters are converted by their unit.
+    """
+    rates = [
+        Rate(row["price_per_kwh"], row["effective_from"], row["currency"])
+        for row in await db.fetch("SELECT * FROM rates WHERE schedule = %s", (schedule,))
+    ]
+    rate = rate_for(rates, start.astimezone(tz).date())
+    costs = {}
+    for point in points:
+        meters = await db.fetch(
+            "SELECT id, kwh_scale, multiplier FROM tenant_meters WHERE kwh_point_id = %s ORDER BY id",
+            (point["id"],))
+        if len({meter["kwh_scale"] * meter["multiplier"] for meter in meters}) == 1:
+            scale, multiplier = meters[0]["kwh_scale"], meters[0]["multiplier"]
+            samples = await _counter_with_manual(
+                db, {"id": meters[0]["id"], "kwh_key": point["key"]}, start, end)
+        else:  # not a tenant meter, or shared by meters that disagree
+            scale, multiplier = unit_scale(point["unit"]), Decimal(1)
+            samples = [CounterSample(at, value)
+                       for at, value in await counter_samples(db, point["key"], start, end)]
+        usage = usage_between(samples, start, end, kwh_per_unit=float(scale * multiplier))
+        kwh = to_kwh(usage.raw_delta, scale, multiplier) if usage.available else None
+        costs[point["id"]] = PointCost(
+            kwh, rate.price_per_kwh if rate else None, rate.currency if rate else "",
+            amount_for(kwh, rate.price_per_kwh) if rate and kwh is not None else None, usage.flags)
+    return costs
 
 
 async def _counter_with_manual(db: Database, meter: dict, start: datetime, end: datetime) -> list[CounterSample]:

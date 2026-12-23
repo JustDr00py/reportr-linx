@@ -12,7 +12,7 @@ It reuses the OPC UA client, certificate handling and anomaly detector of **OPC-
 |---|---|
 | **Collect** | Any variable on a LINX: browse the device, tick points, pick a kind (analog, binary, multistate, energy counter, power, text). Subscriptions with automatic reconnect; energy counters are also read every 15 min. |
 | **Trend** | Up to 12 pens, zoom, any range from 1 h to years (raw ≤ 6 h, 5-minute averages ≤ 10 days, hourly beyond), CSV export, saved views. |
-| **Report** | Daily / weekly / monthly PDF + CSV: charts, min/max/avg/last, runtime hours and starts for binary points, data availability, anomalies. Emailed by SMTP, kept for download. |
+| **Report** | Daily / weekly / monthly PDF + CSV: charts, min/max/avg/last, runtime hours and starts for binary points, data availability, anomalies, and kWh × rate for the energy counters you pick. Emailed by SMTP, kept for download. |
 | **Bill tenants** | Per tenant: one or more meters (kWh counter, optional power and device monthly-kWh points), scale (Wh→kWh), CT multiplier. Monthly drafts on the 1st, review, finalize (locks the bill), email the tenant a PDF. |
 
 ### How a bill is calculated
@@ -60,6 +60,7 @@ Run `build.ps1` again, then the new `dist\reportr-setup.exe` on each PC. It stop
 4. **Browse points**, filter, tick what to record, check the kind. For WattNodes, use `nvoPowerSumNR` → **energy_counter** and `nvoPowerSum` → **power**. Check on the Points page that values arrive.
 5. **Rates**: add the $/kWh with its effective date. **Tenants**: add each tenant, then its meter(s). Set *Counter → kWh* to `0.001` if the counter is in Wh, and *Multiplier* for CT ratios.
 6. **Reports**: add a trend report (points, daily/weekly/monthly, recipients) and a *Tenant energy billing* report for the property manager. Use **Run now** to try them.
+   - To show cost in a trend report, tick the counters under *Energy cost* and pick a rate schedule. The summary table then shows kWh used, rate and cost, using the rate in effect on the first day of the report's period. Only points of kind **energy_counter** are listed. A counter that is a tenant meter uses that meter's scale and multiplier; otherwise its unit on the Points page (Wh, kWh, MWh) is used, and any other unit counts as kWh.
 
 ### Monthly billing routine
 On the 1st at 02:00 (site time) draft bills for the previous month are calculated. On **Bills**, check flagged rows, open the PDFs, **Finalize**, then **Email tenant**. The billing report definition, if you made one, emails the summary PDF + CSV on its day.

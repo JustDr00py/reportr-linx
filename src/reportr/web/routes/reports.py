@@ -27,8 +27,10 @@ async def reports_page(request: Request, edit: int | None = None, current=Depend
         "SELECT p.id, p.display_name, p.path, p.kind, d.name AS device FROM points p "
         "JOIN devices d ON d.id = p.device_id WHERE p.kind <> 'text' ORDER BY d.name, p.path")
     tenants = await db.fetch("SELECT id, name FROM tenants WHERE active ORDER BY name")
+    schedules = {row["schedule"] for row in await db.fetch("SELECT DISTINCT schedule FROM rates")}
     editing = next((item for item in definitions if item["id"] == edit), None)
-    return render(request, "reports.html", current, definitions=definitions, runs=runs, points=points,
+    schedules |= {"default"} | ({editing["cost_schedule"]} if editing else set())
+    return render(request, "reports.html", current, schedules=sorted(schedules), definitions=definitions, runs=runs, points=points,
                   tenants=tenants, editing=editing, periods=PERIODS, weekdays=WEEKDAYS,
                   file_name=lambda path: Path(path).name)
 
@@ -45,6 +47,8 @@ async def save_definition(request: Request, current=Depends(admin)):
             "name": str(form.get("name", "")).strip(),
             "kind": kind,
             "point_ids": [int(value) for value in form.getlist("point_ids")],
+            "cost_point_ids": [int(value) for value in form.getlist("cost_point_ids")],
+            "cost_schedule": str(form.get("cost_schedule", "")).strip() or "default",
             "tenant_ids": [int(value) for value in form.getlist("tenant_ids")],
             "period": period,
             "send_hour": max(0, min(23, int(form.get("send_hour") or 6))),
@@ -56,21 +60,22 @@ async def save_definition(request: Request, current=Depends(admin)):
         }
         if not values["name"]:
             raise ValueError("A name is required")
-        if kind == "trend" and not values["point_ids"]:
+        if kind == "trend" and not (values["point_ids"] or values["cost_point_ids"]):
             raise ValueError("Pick at least one point")
         if form.get("id"):
             values["id"] = int(form["id"])
             await ctx(request).db.execute(
                 "UPDATE report_definitions SET name = %(name)s, kind = %(kind)s, point_ids = %(point_ids)s, "
+                "cost_point_ids = %(cost_point_ids)s, cost_schedule = %(cost_schedule)s, "
                 "tenant_ids = %(tenant_ids)s, period = %(period)s, send_hour = %(send_hour)s, "
                 "send_day = %(send_day)s, recipients = %(recipients)s, formats = %(formats)s, "
                 "include_anomalies = %(include_anomalies)s, enabled = %(enabled)s, last_run_for = NULL "
                 "WHERE id = %(id)s", values)
         else:
             await ctx(request).db.execute(
-                "INSERT INTO report_definitions (name, kind, point_ids, tenant_ids, period, send_hour, "
+                "INSERT INTO report_definitions (name, kind, point_ids, cost_point_ids, cost_schedule, tenant_ids, period, send_hour, "
                 "send_day, recipients, formats, include_anomalies, enabled) VALUES (%(name)s, %(kind)s, "
-                "%(point_ids)s, %(tenant_ids)s, %(period)s, %(send_hour)s, %(send_day)s, %(recipients)s, "
+                "%(point_ids)s, %(cost_point_ids)s, %(cost_schedule)s, %(tenant_ids)s, %(period)s, %(send_hour)s, %(send_day)s, %(recipients)s, "
                 "%(formats)s, %(include_anomalies)s, %(enabled)s)", values)
         flash(request, "Report saved. It runs at its next scheduled time; use Run now to test it.")
     except (ValueError, psycopg.errors.UniqueViolation) as error:

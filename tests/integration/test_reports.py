@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -8,6 +9,7 @@ from reportr.core.models import Sample
 from reportr.db.pool import Database
 from reportr.db.timeseries import write_samples
 from reportr.reports import scheduler as scheduler_module
+from reportr.reports.builder import build_trend_report
 from reportr.reports.scheduler import ReportScheduler
 from reportr.secrets_store import SecretBox
 
@@ -87,3 +89,45 @@ async def test_trend_and_billing_reports_are_built_and_emailed(db, tmp_path, mon
     # Ran once for that schedule; the same tick does nothing more.
     await scheduler.tick(datetime(2026, 12, 2, 7, 5, tzinfo=TZ))
     assert len(await db.fetch("SELECT id FROM report_runs")) == 2
+
+
+async def _cost_report(db, tmp_path, point_ids, cost_ids, schedule="default"):
+    definition = {"name": "Energy", "point_ids": point_ids, "cost_point_ids": cost_ids,
+                  "cost_schedule": schedule, "formats": ["pdf", "csv"]}
+    start, end = datetime(2026, 11, 10, tzinfo=TZ), datetime(2026, 11, 11, tzinfo=TZ)
+    pdf, data, summary = await build_trend_report(db, TZ, definition, start, end, tmp_path)
+    assert pdf.read_bytes().startswith(b"%PDF")
+    with summary.open(encoding="utf-8") as handle:
+        return list(csv.DictReader(handle)), data.read_text(encoding="utf-8")
+
+
+async def test_trend_report_shows_cost_without_graphing_the_counter(db, tmp_path):
+    points = await seed(db)
+    sat, kwh = points["SAT"]["id"], points["kWh"]["id"]
+    # A later rate does not apply; the one in effect when the period starts does.
+    await db.execute("INSERT INTO rates (price_per_kwh, effective_from) VALUES (9, '2026-11-11')")
+
+    rows, data = await _cost_report(db, tmp_path, [sat], [kwh])
+
+    assert [(r["point"], r["kwh_used"], r["rate"], r["currency"], r["cost"]) for r in rows] == [
+        ("SAT", "", "", "", ""), ("kWh", "48.000", "0.200000", "USD", "9.60")]   # 24 h x 2 kWh/h
+    assert ",SAT," in data and ",kWh," not in data
+
+    # The tenant meter's multiplier applies, as on the bill.
+    await db.execute("UPDATE tenant_meters SET multiplier = 10")
+    rows, _ = await _cost_report(db, tmp_path, [], [kwh])
+    assert [(r["kwh_used"], r["cost"]) for r in rows] == [("480.000", "96.00")]
+
+    # Not a tenant meter: the point's unit decides.
+    await db.execute("DELETE FROM tenant_meters")
+    await db.execute("UPDATE points SET unit = 'Wh' WHERE id = %s", (kwh,))
+    rows, _ = await _cost_report(db, tmp_path, [], [kwh])
+    assert [(r["kwh_used"], r["cost"]) for r in rows] == [("0.048", "0.01")]
+
+
+async def test_cost_report_without_a_rate_or_costs(db, tmp_path):
+    points = await seed(db)
+    rows, _ = await _cost_report(db, tmp_path, [], [points["kWh"]["id"]], schedule="missing")
+    assert (rows[0]["kwh_used"], rows[0]["rate"], rows[0]["cost"]) == ("48.000", "", "")
+    rows, _ = await _cost_report(db, tmp_path, [points["kWh"]["id"]], [])
+    assert "cost" not in rows[0]   # reports without cost points are unchanged

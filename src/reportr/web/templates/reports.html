@@ -28,9 +28,12 @@
  <label class="inline"><input type="checkbox" name="include_anomalies" {{ "checked" if not e or e.include_anomalies }}> include anomalies</label>
  <label class="inline"><input type="checkbox" name="enabled" {{ "checked" if not e or e.enabled }}> enabled</label>
 </div>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
- <div><div class="muted small">Points (trend reports)</div><input placeholder="Filter…" oninput="filterPicker(this,'pp')" style="width:100%;margin:4px 0">
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
+ <div><div class="muted small">Points to graph (trend reports)</div><input placeholder="Filter…" oninput="filterPicker(this,'pp')" style="width:100%;margin:4px 0">
   <div class="picker" id="pp">{% for p in points %}<label data-text="{{ (p.device ~ ' ' ~ p.path)|lower }}"><input type="checkbox" name="point_ids" value="{{ p.id }}" {{ "checked" if e and p.id in e.point_ids }}> {{ p.display_name }} <span class="muted small">{{ p.device }} · {{ p.path }}</span></label>{% endfor %}</div></div>
+ <div><div class="muted small">Energy cost: kWh × rate (trend reports; table only, not graphed)</div><input placeholder="Filter…" oninput="filterPicker(this,'cp')" style="width:100%;margin:4px 0">
+  <div class="picker" id="cp">{% for p in points if p.kind == "energy_counter" %}<label data-text="{{ (p.device ~ ' ' ~ p.path ~ ' ' ~ p.display_name)|lower }}"><input type="checkbox" name="cost_point_ids" value="{{ p.id }}" {{ "checked" if e and p.id in e.cost_point_ids }}> {{ p.display_name }} <span class="muted small">{{ p.device }} · {{ p.path }}</span></label>{% else %}<span class="muted small">No energy counters yet. Set a kWh point's kind to energy_counter on the Points page.</span>{% endfor %}</div>
+  <label>Rate schedule<select name="cost_schedule">{% for s in schedules %}<option {{ "selected" if s == (e.cost_schedule if e else "default") }}>{{ s }}</option>{% endfor %}</select></label></div>
  <div><div class="muted small">Tenants (billing reports; none ticked = all active tenants)</div>
   <div class="picker" style="margin-top:30px">{% for t in tenants %}<label><input type="checkbox" name="tenant_ids" value="{{ t.id }}" {{ "checked" if e and t.id in e.tenant_ids }}> {{ t.name }}</label>{% endfor %}</div></div>
 </div>

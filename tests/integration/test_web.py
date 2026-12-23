@@ -104,6 +104,7 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
 
             await client.post("/reports", data={"csrf": csrf, "name": "Daily AHU", "kind": "trend",
                                                  "period": "daily", "point_ids": ["2", "3"],
+                                                 "cost_point_ids": [kwh_id], "cost_schedule": "default",
                                                  "formats": ["pdf", "csv"], "enabled": "on"})
             many = await client.post("/reports", data={"csrf": csrf, "name": "", "kind": "trend",
                                                        "point_ids": [str(i) for i in range(1500)]})
@@ -112,6 +113,9 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
             assert run.status_code == 303, run.text[:2000]
             reports = await client.get("/reports")
             assert "Report built (3 file(s))" in reports.text, re.findall(r"class=\"msg[^\"]*\">([^<]*)", reports.text)
+            editing = (await client.get("/reports?edit=1")).text
+            assert re.search(rf'name="cost_point_ids" value="{kwh_id}" checked', editing)
+            assert editing.count('name="cost_point_ids"') == 1   # only energy counters are offered
             download = await client.get("/runs/1/file/0")
             assert download.status_code == 200 and download.content.startswith(b"%PDF")
 

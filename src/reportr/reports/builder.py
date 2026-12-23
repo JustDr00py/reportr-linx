@@ -27,6 +27,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from reportr.billing.invoices import PointCost, point_costs
 from reportr.db.pool import Database
 from reportr.db.timeseries import point_stats, trend_series
 from reportr.reports.charts import daily_kwh_chart, trend_chart
@@ -56,6 +57,12 @@ TABLE_STYLE = TableStyle([
     ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
     ("TOPPADDING", (0, 0), (-1, -1), 3),
     ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+])
+
+
+TOTAL_STYLE = TableStyle([
+    ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 8),
+    ("LINEABOVE", (0, -1), (-1, -1), 0.6, colors.HexColor("#9ca3af")),
 ])
 
 
@@ -118,9 +125,16 @@ async def build_trend_report(
     db: Database, tz: ZoneInfo, definition: dict, start: datetime, end: datetime, out_dir: Path
 ) -> list[Path]:
     points = [p for p in await load_points(db, list(definition["point_ids"])) if p["kind"] != "text"]
-    keys = [point["key"] for point in points]
-    resolution, series = await trend_series(db, keys, start, end)
-    binary = {p["key"] for p in points if p["kind"] in ("binary", "multistate")}
+    resolution, series = await trend_series(db, [point["key"] for point in points], start, end)
+    # Energy counters picked for cost get a table row; they are only charted if also in point_ids.
+    cost_points = [p for p in await load_points(db, list(definition.get("cost_point_ids") or []))
+                   if p["kind"] == "energy_counter"]
+    schedule = definition.get("cost_schedule") or "default"
+    costs = await point_costs(db, cost_points, schedule, start, end, tz) if cost_points else {}
+    charted = {point["id"] for point in points}
+    rows = points + [point for point in cost_points if point["id"] not in charted]
+    keys = [point["key"] for point in rows]
+    binary = {p["key"] for p in rows if p["kind"] in ("binary", "multistate")}
     stats = await point_stats(db, keys, start, end, binary)
     anomalies = []
     if definition.get("include_anomalies", True) and keys:
@@ -137,14 +151,35 @@ async def build_trend_report(
     if "pdf" in formats:
         path = out_dir / f"{stem}.pdf"
         await asyncio.to_thread(_trend_pdf, path, name, tz, start, end, points, series, stats,
-                                anomalies, resolution)
+                                anomalies, resolution, rows, costs, schedule)
         files.append(path)
     if "csv" in formats:
-        files += _trend_csv(out_dir, stem, tz, points, series, stats)
+        files += _trend_csv(out_dir, stem, tz, points, series, stats, rows, costs)
     return files
 
 
-def _trend_pdf(path, name, tz, start, end, points, series, stats, anomalies, resolution) -> None:
+def _cost_cells(cost: PointCost | None) -> list[str]:
+    if cost is None:
+        return ["", "", ""]
+    return [f"{cost.kwh:,.3f}" if cost.kwh is not None else "–",
+            f"{cost.rate:.4f}" if cost.rate is not None else "–",
+            money(cost.amount, cost.currency) if cost.amount is not None else "–"]
+
+
+def _cost_notes(rows: list[dict], costs: dict[int, PointCost], schedule: str, day: date) -> list[str]:
+    notes = []
+    if any(cost.rate is None for cost in costs.values()):
+        notes.append(f"No rate in schedule '{schedule}' is effective on {day}. Add one on the Rates page.")
+    else:
+        notes.append(f"Cost = kWh used in the period × the '{schedule}' rate in effect on {day}.")
+    for point in rows:
+        for flag in costs[point["id"]].flags if point["id"] in costs else []:
+            notes.append(f"{point_label(point)}: {FLAG_TEXT.get(flag, flag)}")
+    return notes
+
+
+def _trend_pdf(path, name, tz, start, end, points, series, stats, anomalies, resolution,
+               table_points, costs, schedule) -> None:
     document = SimpleDocTemplate(str(path), pagesize=landscape(LETTER), leftMargin=0.5 * inch,
                                  rightMargin=0.5 * inch, topMargin=0.5 * inch,
                                  bottomMargin=0.6 * inch, title=name)
@@ -152,9 +187,10 @@ def _trend_pdf(path, name, tz, start, end, points, series, stats, anomalies, res
     story = [Paragraph(name, H1),
              Paragraph(f"Period: {_period_text(start, end, tz)} · chart resolution: {resolution}", SMALL),
              Paragraph("Summary", H2)]
-    rows = [["Point", "Unit", "Min", "Max", "Average", "Last", "Runtime h", "Starts", "Data %"]]
+    rows = [["Point", "Unit", "Min", "Max", "Average", "Last", "Runtime h", "Starts", "Data %"]
+            + (["kWh used", "Rate/kWh", "Cost"] if costs else [])]
     any_samples = False
-    for point in points:
+    for point in table_points:
         item = stats[point["key"]]
         availability = 100.0 * item.good_count / item.count if item.count else None
         any_samples = any_samples or item.count > 0
@@ -163,17 +199,30 @@ def _trend_pdf(path, name, tz, start, end, points, series, stats, anomalies, res
             fmt(item.avg), fmt(item.last),
             fmt(item.on_hours, 1) if item.on_hours is not None else "",
             str(item.starts) if item.starts is not None else "", fmt(availability, 1),
+            *(_cost_cells(costs.get(point["id"])) if costs else []),
         ])
-    table = Table(rows, colWidths=[width * 0.34] + [width * 0.0825] * 8, repeatRows=1)
+    widths = [0.21] + [0.07] * 5 + [0.065, 0.05, 0.055, 0.09, 0.07, 0.11] if costs else [0.34] + [0.0825] * 8
+    amounts = [cost for cost in costs.values() if cost.amount is not None]
+    if len(amounts) > 1:
+        rows.append(["Total", *[""] * 8, f"{sum(cost.kwh for cost in amounts):,.3f}", "",
+                     money(sum(cost.amount for cost in amounts), amounts[0].currency)])
+    table = Table(rows, colWidths=[width * part for part in widths], repeatRows=1)
     table.setStyle(TABLE_STYLE)
+    if len(amounts) > 1:
+        table.setStyle(TOTAL_STYLE)
     story.append(table)
+    if costs:
+        story.append(Spacer(1, 4))
+        story += [Paragraph(note, SMALL)
+                  for note in _cost_notes(table_points, costs, schedule, start.astimezone(tz).date())]
     if not any_samples:
         story.append(Paragraph("No samples were recorded for these points in this period.", BODY))
 
     groups: dict[str, list[dict]] = defaultdict(list)
     for point in points:
         groups["_state" if point["kind"] in ("binary", "multistate") else point["unit"]].append(point)
-    story.append(Paragraph("Trends", H2))
+    if points:
+        story.append(Paragraph("Trends", H2))
     for unit, members in groups.items():
         for index in range(0, len(members), PENS_PER_CHART):
             chunk = members[index:index + PENS_PER_CHART]
@@ -184,7 +233,7 @@ def _trend_pdf(path, name, tz, start, end, points, series, stats, anomalies, res
             png = trend_chart(data, tz, step=unit == "_state")
             story.append(KeepTogether([_image(png, width), Spacer(1, 6)]))
     if anomalies:
-        labels = {point["key"]: point_label(point) for point in points}
+        labels = {point["key"]: point_label(point) for point in table_points}
         story.append(Paragraph(f"Anomalies ({len(anomalies)})", H2))
         rows = [["Time", "Point", "Kind", "Value", "Baseline", "Score"]]
         for anomaly in anomalies[:200]:
@@ -199,7 +248,13 @@ def _trend_pdf(path, name, tz, start, end, points, series, stats, anomalies, res
     document.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
-def _trend_csv(out_dir, stem, tz, points, series, stats) -> list[Path]:
+def _cost_csv(cost: PointCost | None) -> list:
+    if cost is None:
+        return [""] * 5
+    return [cost.kwh, cost.rate, cost.currency, cost.amount, " ".join(cost.flags)]
+
+
+def _trend_csv(out_dir, stem, tz, points, series, stats, table_points, costs) -> list[Path]:
     data_path = out_dir / f"{stem}_data.csv"
     with data_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -213,12 +268,14 @@ def _trend_csv(out_dir, stem, tz, points, series, stats) -> list[Path]:
     with summary_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["device", "point", "path", "unit", "min", "max", "avg", "last",
-                         "runtime_hours", "starts", "samples", "good_samples"])
-        for point in points:
+                         "runtime_hours", "starts", "samples", "good_samples"]
+                        + (["kwh_used", "rate", "currency", "cost", "kwh_flags"] if costs else []))
+        for point in table_points:
             item = stats[point["key"]]
             writer.writerow([point["device"], point["display_name"], point["path"], point["unit"],
                              item.min, item.max, item.avg, item.last, item.on_hours, item.starts,
-                             item.count, item.good_count])
+                             item.count, item.good_count]
+                            + (_cost_csv(costs.get(point["id"])) if costs else []))
     return [data_path, summary_path]
 
 
@@ -273,8 +330,7 @@ def _billing_pdf(path: Path, title: str, tz: ZoneInfo, period_start: date, invoi
     table = Table(rows, colWidths=[width * 0.4, width * 0.15, width * 0.12, width * 0.18, width * 0.15],
                   repeatRows=1)
     table.setStyle(TABLE_STYLE)
-    table.setStyle(TableStyle([("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 8),
-                               ("LINEABOVE", (0, -1), (-1, -1), 0.6, colors.HexColor("#9ca3af"))]))
+    table.setStyle(TOTAL_STYLE)
     story.append(table)
     if not invoices:
         story.append(Paragraph("No invoices exist for this month yet.", BODY))
