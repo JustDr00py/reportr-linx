@@ -1,5 +1,6 @@
 import asyncio
 import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -119,6 +120,24 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
             download = await client.get("/runs/1/file/0")
             assert download.status_code == 200 and download.content.startswith(b"%PDF")
 
+            # Deleting a run removes its files, unless another run lists the same ones.
+            await client.post("/reports/1/run", data={"csrf": csrf})
+            db = app.state.ctx.db
+            files = [Path(name) for name in (await db.fetchone("SELECT files FROM report_runs WHERE id = 2"))["files"]]
+            outside = tmp_path / "keep.txt"
+            outside.write_text("not a report")
+            await db.execute("UPDATE report_runs SET files = files || %s::text WHERE id = 2", (str(outside),))
+            assert (await client.post("/runs/1/delete", data={})).status_code == 403
+            await client.post("/runs/1/delete", data={"csrf": csrf})
+            assert len(files) == 3 and all(path.exists() for path in files)
+            await db.execute("UPDATE report_runs SET status = 'running' WHERE id = 2")
+            await client.post("/runs/2/delete", data={"csrf": csrf})
+            assert await db.fetchone("SELECT id FROM report_runs WHERE id = 2")   # still in progress
+            await db.execute("UPDATE report_runs SET status = 'ok' WHERE id = 2")
+            await client.post("/runs/2/delete", data={"csrf": csrf})
+            assert not any(path.exists() for path in files) and outside.exists()
+            assert await db.fetch("SELECT id FROM report_runs") == []
+
             for path in ("/health", "/devices", "/trends", "/tenants", "/rates", "/settings", "/reports?edit=1"):
                 assert (await client.get(path)).status_code == 200, path
             saved = await client.post("/settings/smtp", data={"csrf": csrf, "host": "smtp.example.invalid",
@@ -140,6 +159,7 @@ async def test_full_web_flow(migrated_url, tmp_path, device_server):
                 denied = await viewer.post("/rates", data={"csrf": vcsrf, "price_per_kwh": "9",
                                                            "effective_from": "2026-01-01"})
                 assert denied.status_code == 403
+                assert (await viewer.post("/runs/1/delete", data={"csrf": vcsrf})).status_code == 403
                 changed = await viewer.post("/settings/password", data={"csrf": vcsrf, "current": "viewer-pass-1",
                                                                         "new": "viewer-pass-2"})
                 assert changed.status_code == 303

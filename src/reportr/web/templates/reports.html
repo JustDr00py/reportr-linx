@@ -41,11 +41,12 @@
 </form>{% endif %}
 
 <h2>Recent runs</h2>
-<table><tr><th>When</th><th>Report</th><th>Period</th><th>Status</th><th>Files</th><th>Emailed to</th></tr>
+<table><tr><th>When</th><th>Report</th><th>Period</th><th>Status</th><th>Files</th><th>Emailed to</th><th></th></tr>
 {% for r in runs %}<tr><td>{{ local(r.started_at) }}</td><td>{{ r.name }}</td><td class="small">{{ local(r.period_start, "%Y-%m-%d") }} → {{ local(r.period_end, "%Y-%m-%d") }}</td>
 <td><span class="pill {{ r.status }}">{{ r.status }}</span>{% if r.error %}<div class="small">{{ r.error }}</div>{% endif %}</td>
-<td class="small">{% for f in r.files %}<a href="/runs/{{ r.id }}/file/{{ loop.index0 }}">{{ file_name(f) }}</a><br>{% endfor %}</td><td class="small">{{ r.emailed_to|join(", ") }}</td></tr>
-{% else %}<tr><td colspan="6" class="muted">No runs yet.</td></tr>{% endfor %}</table>
+<td class="small">{% for f in r.files %}<a href="/runs/{{ r.id }}/file/{{ loop.index0 }}">{{ file_name(f) }}</a><br>{% endfor %}</td><td class="small">{{ r.emailed_to|join(", ") }}</td>
+<td>{% if user.role == "admin" %}<form class="inline" method="post" action="/runs/{{ r.id }}/delete" onsubmit="return confirm('Delete this run and its files?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger" title="Delete this run and its files" aria-label="Delete this run and its files">×</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No runs yet.</td></tr>{% endfor %}</table>
 {% endblock %}
 {% block scripts %}<script>
 function filterPicker(input,id){const q=input.value.toLowerCase();document.querySelectorAll('#'+id+' label').forEach(l=>l.style.display=l.dataset.text.includes(q)?'':'none')}

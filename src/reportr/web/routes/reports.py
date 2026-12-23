@@ -118,6 +118,39 @@ async def run_now(definition_id: int, request: Request, current=Depends(admin)):
     return back("/reports")
 
 
+@router.post("/runs/{run_id}/delete")
+async def delete_run(run_id: int, request: Request, current=Depends(admin)):
+    """Remove a past run and its files, except files that another run also lists (running a
+    report again for the same period overwrites the same files)."""
+    await checked_form(request)
+    db = ctx(request).db
+    # A run still marked running after a day was cut off by a restart.
+    run = await db.fetchone(
+        "DELETE FROM report_runs WHERE id = %s "
+        "AND (status <> 'running' OR started_at < now() - INTERVAL '1 day') RETURNING name, files",
+        (run_id,))
+    if run is None:
+        flash(request, "That run is still in progress or was already deleted.", "error")
+        return back("/reports")
+    shared = {row["file"] for row in await db.fetch(
+        "SELECT DISTINCT unnest(files) AS file FROM report_runs WHERE files && %s::text[]", (run["files"],))}
+    reports_dir = (ctx(request).config.data_dir / "reports").resolve()
+    failed = []
+    for name in run["files"]:
+        path = Path(name)
+        if name in shared or not path.resolve().is_relative_to(reports_dir):
+            continue
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:  # e.g. open in another program on Windows
+            failed.append(path.name)
+    if failed:
+        flash(request, f"Deleted the run of {run['name']}, but could not remove {', '.join(failed)}.", "error")
+    else:
+        flash(request, f"Deleted the run of {run['name']}.")
+    return back("/reports")
+
+
 @router.get("/runs/{run_id}/file/{index}")
 async def download(run_id: int, index: int, request: Request, current=Depends(user)):
     run = await ctx(request).db.fetchone("SELECT files FROM report_runs WHERE id = %s", (run_id,))
